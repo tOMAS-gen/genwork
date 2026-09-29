@@ -4,6 +4,7 @@
  * Diseño: la cuenta de servicio admin es dueña de la estructura de carpetas.
  * Con `GENWORK_ORG` definida (raíz por empresa, ver `root.ts`):
  *   /GENWORK_{EMPRESA}/{GRUPO}/{PROYECTO_007}  → compartida con el grupo Nextcloud
+ *   /GENWORK_{EMPRESA}/{GRUPO}/{CARPETA}/{PROYECTO_007} → con carpeta de proyectos (feature 063)
  *   /GENWORK_{EMPRESA}/{email}/{PROYECTO_007}  → compartida solo con ese usuario
  *   /GENWORK_{EMPRESA}/_archivados/…           → misma organización, proyectos archivados
  * Sin `GENWORK_ORG` (instalaciones previas):
@@ -21,7 +22,7 @@ import type {
   StorageProvider,
   WorkFolderScope,
 } from "./provider";
-import { folderSegment, sanitizeSegment } from "./paths";
+import { ARCHIVE_FOLDER, folderSegment, sanitizeSegment } from "./paths";
 import { storageRootName } from "./root";
 import { isSafeProviderPath } from "./safeInput";
 import { nextcloudPublicUrl } from "./nextcloud-url";
@@ -356,21 +357,58 @@ export class NextcloudProvider implements StorageProvider {
       : `/genwork-personal/${sanitizeSegment(scope.personalStorageUserId)}`;
   }
 
-  async createWorkFolder(input: { scope: WorkFolderScope; workName: string }) {
-    const container = this.scopeContainer(input.scope);
+  /**
+   * Carpeta que contiene a un proyecto: la del ámbito (dentro de `_archivados`
+   * si está archivado), compartida con su grupo o dueño y, con raíz por empresa,
+   * la carpeta de proyectos como nivel intermedio (feature 063), que hereda ese
+   * compartido.
+   */
+  private async ensureWorkContainer(
+    scope: WorkFolderScope,
+    projectFolderName: string | null | undefined,
+    archived = false,
+  ): Promise<string> {
+    const root = storageRootName();
+    let container = this.scopeContainer(scope);
+    if (archived) {
+      container = root
+        ? `/${root}/${ARCHIVE_FOLDER}/${container.substring(container.lastIndexOf("/") + 1)}`
+        : `${container}/${ARCHIVE_FOLDER}`;
+    }
     // Idempotente (403 = ya compartida): garantiza el acceso aunque la carpeta
     // del ámbito se haya creado recién (raíz nueva o grupo renombrado).
-    await this.shareScopeFolder({ path: container, scope: input.scope });
+    await this.shareScopeFolder({ path: container, scope });
+    if (root && projectFolderName) {
+      container = `${container}/${folderSegment(projectFolderName)}`;
+      await this.ensureDir(container);
+    }
+    return container;
+  }
+
+  async createWorkFolder(input: {
+    scope: WorkFolderScope;
+    workName: string;
+    projectFolderName?: string | null;
+  }) {
+    const container = await this.ensureWorkContainer(input.scope, input.projectFolderName);
     const folderPath = await this.freePath(`${container}/${sanitizeSegment(input.workName)}`);
     await this.ensureDir(folderPath);
     return { folderPath };
   }
 
-  async moveWorkFolderToScope(input: { folderPath: string; scope: WorkFolderScope }) {
-    const container = this.scopeContainer(input.scope);
+  async moveWorkFolderToScope(input: {
+    folderPath: string;
+    scope: WorkFolderScope;
+    projectFolderName?: string | null;
+    archived?: boolean;
+  }) {
     const name = input.folderPath.substring(input.folderPath.lastIndexOf("/") + 1);
+    const container = await this.ensureWorkContainer(
+      input.scope,
+      input.projectFolderName,
+      input.archived,
+    );
     if (input.folderPath === `${container}/${name}`) return { folderPath: input.folderPath };
-    await this.shareScopeFolder({ path: container, scope: input.scope });
     // Reintento tras un move que ya se hizo pero no llegó a guardarse la ruta.
     if (!(await this.dav.exists(input.folderPath))) return { folderPath: `${container}/${name}` };
     const folderPath = await this.freePath(`${container}/${name}`);

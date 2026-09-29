@@ -230,3 +230,46 @@ describe("writeArchiveSnapshot — datos del proyecto junto a sus archivos, sin 
     expect(json.archivedAt).toEqual(expect.any(String));
   });
 });
+
+describe("NextcloudProvider — carpetas de proyectos (feature 063)", () => {
+  const scope = { groupName: "Ventas", storageGroupId: "gw-Ventas" };
+
+  it("createWorkFolder: {ámbito}/{CARPETA}/{proyecto}, compartida solo la del ámbito", async () => {
+    fakeFs();
+    const { folderPath } = await new NextcloudProvider(cfg).createWorkFolder({
+      scope,
+      workName: "INFORME_007",
+      projectFolderName: "Acme SA",
+    });
+
+    expect(folderPath).toBe("/GENWORK_GEN/VENTAS/ACME-SA/INFORME_007");
+    expect(shares().map((s) => s.path)).toEqual(["/GENWORK_GEN/VENTAS"]);
+  });
+
+  it("cambio de grupo: el destino incluye la carpeta de proyectos", async () => {
+    fakeFs(["/GENWORK_GEN/VIEJO/ACME/INFORME_007"]);
+
+    const { folderPath } = await new NextcloudProvider(cfg).moveWorkFolderToScope({
+      folderPath: "/GENWORK_GEN/VIEJO/ACME/INFORME_007",
+      scope,
+      projectFolderName: "Acme",
+    });
+
+    expect(folderPath).toBe("/GENWORK_GEN/VENTAS/ACME/INFORME_007");
+    expect(davMock.moveFile).toHaveBeenCalledWith("/GENWORK_GEN/VIEJO/ACME/INFORME_007", folderPath);
+  });
+
+  it("proyecto archivado que cambia de carpeta: se queda dentro de _archivados", async () => {
+    fakeFs(["/GENWORK_GEN/_archivados/VENTAS/INFORME_007"]);
+
+    const { folderPath } = await new NextcloudProvider(cfg).moveWorkFolderToScope({
+      folderPath: "/GENWORK_GEN/_archivados/VENTAS/INFORME_007",
+      scope,
+      projectFolderName: "Acme",
+      archived: true,
+    });
+
+    expect(folderPath).toBe("/GENWORK_GEN/_archivados/VENTAS/ACME/INFORME_007");
+    expect(shares().map((s) => s.path)).toEqual(["/GENWORK_GEN/_archivados/VENTAS"]);
+  });
+});

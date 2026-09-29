@@ -700,3 +700,96 @@ describe("GoogleDriveProvider — requests a la Drive API", () => {
     });
   });
 });
+
+describe("GoogleDriveProvider — carpetas de proyectos (feature 063)", () => {
+  beforeEach(() => vi.stubEnv("GENWORK_ORG", "Gen"));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  /** Drive en memoria: carpetas por id con nombre y padre. */
+  function fakeDrive(folders: Record<string, { name: string; parent: string }>) {
+    let created = 0;
+    const json = (body: unknown) => jsonResponse(body);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        const u = new URL(url);
+        const id = u.pathname.split("/files/")[1];
+        if (init.method === "GET" && id) return json({ id, parents: folders[id] ? [folders[id].parent] : [] });
+        if (init.method === "GET") {
+          const q = u.searchParams.get("q")!;
+          const parent = /'([^']+)' in parents/.exec(q)![1];
+          const name = /name = '([^']+)'/.exec(q)?.[1];
+          return json({
+            files: Object.entries(folders)
+              .filter(([, f]) => f.parent === parent && (!name || f.name === name))
+              .map(([folderId, f]) => ({ id: folderId, name: f.name })),
+          });
+        }
+        if (init.method === "POST") {
+          const body = JSON.parse(init.body as string);
+          const folderId = `new-${++created}`;
+          folders[folderId] = { name: body.name, parent: body.parents[0] };
+          return json({ id: folderId });
+        }
+        if (init.method === "PATCH") folders[id].parent = u.searchParams.get("addParents")!;
+        if (init.method === "DELETE") delete folders[id];
+        return json({ id });
+      }),
+    );
+    return folders;
+  }
+
+  const initial = () => ({
+    root: { name: "GENWORK_GEN", parent: "root-folder-id" },
+    group: { name: "VENTAS", parent: "root" },
+    acme: { name: "ACME", parent: "group" },
+    work: { name: "INFORME_007", parent: "acme" },
+  });
+  const scope = { groupName: "Ventas", storageGroupId: "group" };
+
+  it("cambiar de carpeta mueve por ID y borra la carpeta de proyectos que quedó vacía", async () => {
+    const folders = fakeDrive(initial());
+
+    await new GoogleDriveProvider(cfg).moveWorkFolderToScope({
+      folderPath: "work",
+      scope,
+      projectFolderName: "Beta",
+    });
+
+    expect(folders.work.parent).toBe("new-1");
+    expect(folders["new-1"]).toEqual({ name: "BETA", parent: "group" });
+    expect(folders).not.toHaveProperty("acme");
+  });
+
+  it("sacar de la carpeta nunca borra la carpeta del ámbito", async () => {
+    const folders = fakeDrive({ ...initial(), work: { name: "INFORME_007", parent: "group" } });
+
+    await new GoogleDriveProvider(cfg).moveWorkFolderToScope({
+      folderPath: "work",
+      scope: { groupName: "Otro" },
+      projectFolderName: null,
+    });
+
+    expect(folders).toHaveProperty("group");
+  });
+
+  it("tampoco borra la carpeta vacía de un ámbito dentro de _archivados", async () => {
+    const folders = fakeDrive({
+      ...initial(),
+      archive: { name: "_archivados", parent: "root" },
+      archivedGroup: { name: "VENTAS", parent: "archive" },
+      work: { name: "INFORME_007", parent: "archivedGroup" },
+    });
+
+    await new GoogleDriveProvider(cfg).moveWorkFolderToScope({
+      folderPath: "work",
+      scope: { groupName: "Otro" },
+      archived: true,
+    });
+
+    expect(folders).toHaveProperty("archivedGroup");
+  });
+});

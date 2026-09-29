@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   workLabelDeleteMany: vi.fn(),
   taskFindMany: vi.fn(),
   taskUpdateMany: vi.fn(),
+  folderFindUnique: vi.fn(),
+  folderFindMany: vi.fn(),
 }));
 
 vi.mock("@/server/works", () => ({ requireWorkAccess: mocks.requireWorkAccess }));
@@ -33,6 +35,7 @@ vi.mock("@/lib/db/client", () => {
     projectStage: { findFirst: mocks.stageFindFirst },
     workLabel: { findMany: mocks.workLabelFindMany, deleteMany: mocks.workLabelDeleteMany },
     task: { findMany: mocks.taskFindMany, updateMany: mocks.taskUpdateMany },
+    projectFolder: { findUnique: mocks.folderFindUnique, findMany: mocks.folderFindMany },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(client)),
   };
   return { prisma: client };
@@ -99,7 +102,7 @@ describe("changeWorkScope", () => {
     const res = await changeWorkScope(ctx(), "w1", "g-new");
 
     expect(mocks.workUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { groupId: "g-new", ownerId: null, stageId: "st-new" } }),
+      expect.objectContaining({ data: { groupId: "g-new", ownerId: null, stageId: "st-new", projectFolderId: null } }),
     );
     expect(mocks.workLabelDeleteMany).toHaveBeenCalledWith({ where: { id: { in: ["l-old"] } } });
     expect(res.removedLabels).toBe(1);
@@ -115,7 +118,7 @@ describe("changeWorkScope", () => {
   it("a personal: queda a nombre de quien lo mueve", async () => {
     await changeWorkScope(ctx(), "w1", null);
     expect(mocks.workUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { groupId: null, ownerId: "user-1", stageId: "st-new" } }),
+      expect.objectContaining({ data: { groupId: null, ownerId: "user-1", stageId: "st-new", projectFolderId: null } }),
     );
   });
 
@@ -150,5 +153,38 @@ describe("changeWorkScope", () => {
     mocks.work = { ...mocks.work, nextcloudFolderPath: null };
     await changeWorkScope(ctx(), "w1", "g-new");
     expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("changeWorkScope — carpeta de proyectos (feature 063)", () => {
+  beforeEach(() => {
+    mocks.work = { ...mocks.work, projectFolderId: "f-old" };
+    mocks.folderFindUnique.mockResolvedValue({ name: "Acme SA" });
+  });
+
+  it("pasa a la carpeta del destino que en la nube se llama igual", async () => {
+    mocks.folderFindMany.mockResolvedValue([
+      { id: "f-otra", name: "Beta" },
+      { id: "f-new", name: "ACME sa" },
+    ]);
+
+    await changeWorkScope(ctx(), "w1", "g-new");
+
+    expect(mocks.folderFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { groupId: "g-new", ownerId: null } }),
+    );
+    expect(mocks.workUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ projectFolderId: "f-new" }) }),
+    );
+  });
+
+  it("sin equivalente en el destino queda sin carpeta, nunca en una de otro ámbito", async () => {
+    mocks.folderFindMany.mockResolvedValue([{ id: "f-otra", name: "Beta" }]);
+
+    await changeWorkScope(ctx(), "w1", "g-new");
+
+    expect(mocks.workUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ projectFolderId: null }) }),
+    );
   });
 });

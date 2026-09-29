@@ -11,6 +11,8 @@ const work: DashboardWork = {
   groupId: "g",
   groupName: "QA",
   group: { id: "g", name: "QA" },
+  projectFolderId: "f",
+  projectFolderName: "Acme",
   createdById: "u",
   createdAt: "2026-10-01T00:00:00.000Z",
   dueDate: "2026-10-29T00:00:00.000Z",
@@ -28,9 +30,16 @@ describe("ProjectCard", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-28T12:00:00"));
     const html = renderToString(
-      <ProjectCard project={work} archived={false} onToggleFavorite={() => {}} onArchiveToggle={() => {}} />,
+      <ProjectCard
+        project={work}
+        archived={false}
+        onToggleFavorite={() => {}}
+        onArchiveToggle={() => {}}
+        onMoveToFolder={() => {}}
+      />,
     );
     expect(html).toContain('class="pc-name"');
+    expect(html).toContain('title="Carpeta Acme"');
     expect(html).not.toContain("CARTELERÍA DEL LOCAL");
     expect(html).toContain("due-warning");
     expect(html).toContain(">1 día</span>");

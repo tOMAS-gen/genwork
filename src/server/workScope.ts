@@ -4,6 +4,7 @@ import { emit } from "@/server/events";
 import { requireWorkAccess } from "@/server/works";
 import { loadApplicableStatusSet } from "@/server/tasks";
 import { enqueue } from "@/lib/storage/queue";
+import { folderSegment } from "@/lib/storage/paths";
 import { canAssignLabel } from "@/lib/domain/labels/availability";
 import { reassignOnSectorChange } from "@/lib/domain/tasks/statusResolution";
 import { canManageClientAccess, canManageGroup, type UserContext } from "@/lib/domain/permissions";
@@ -34,6 +35,8 @@ export async function scopeTargetGroups(ctx: UserContext) {
  * Mueve el proyecto al ámbito pedido (`groupId` null = espacio personal de
  * `ctx`). Todo lo que depende del ámbito se acomoda en la misma transacción:
  * - Etapa: la del destino con el mismo nombre o, si no hay, sin etapa.
+ * - Carpeta de proyectos: la del destino que en la nube se llame igual o, si no
+ *   hay, sin carpeta (nunca queda en una carpeta de otro ámbito).
  * - Etiquetas del proyecto: las del ámbito anterior que el destino no admite
  *   se quitan (las globales quedan).
  * - Estado de cada tarea: si ya no está en el conjunto aplicable, pasa al de
@@ -68,9 +71,19 @@ export async function changeWorkScope(ctx: UserContext, workId: string, groupId:
       const stage = work.stage
         ? await tx.projectStage.findFirst({ where: { ...target, name: work.stage.name }, select: { id: true } })
         : null;
+      let projectFolderId: string | null = null;
+      if (work.projectFolderId) {
+        const current = await tx.projectFolder.findUnique({
+          where: { id: work.projectFolderId },
+          select: { name: true },
+        });
+        const candidates = await tx.projectFolder.findMany({ where: target, select: { id: true, name: true } });
+        const segment = folderSegment(current?.name ?? "");
+        projectFolderId = candidates.find((f) => folderSegment(f.name) === segment)?.id ?? null;
+      }
       const updated = await tx.work.update({
         where: { id: workId },
-        data: { ...target, stageId: stage?.id ?? null },
+        data: { ...target, stageId: stage?.id ?? null, projectFolderId },
         include: { group: { select: { id: true, name: true } } },
       });
 
