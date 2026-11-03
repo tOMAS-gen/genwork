@@ -162,12 +162,23 @@ class _WorkMaterialsScreenState extends ConsumerState<WorkMaterialsScreen> {
                 key: const ValueKey('materials_supply_only'),
                 label: const Text('Solo insumos'),
                 selected: _supplyOnly,
-                checkmarkColor: c.brand,
-                selectedColor: c.brandFill,
+                showCheckmark: false,
+                avatar: _supplyOnly
+                    ? Icon(
+                        AppIcons.check,
+                        size: AppIconSizes.compact,
+                        color: c.brand,
+                      )
+                    : null,
+                color: WidgetStatePropertyAll(
+                  _supplyOnly ? c.brandFill : c.surface,
+                ),
                 labelStyle: AppTextStyles.chip.copyWith(
                   color: _supplyOnly ? c.brand : c.text,
                 ),
-                side: BorderSide(color: _supplyOnly ? c.brand : c.border),
+                side: _supplyOnly
+                    ? BorderSide.none
+                    : BorderSide(color: c.border),
                 shape: const RoundedRectangleBorder(
                   borderRadius: AppGeometry.chip,
                 ),

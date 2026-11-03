@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:genwork_mobile/core/network/api_client.dart';
 import 'package:genwork_mobile/core/providers.dart';
 import 'package:genwork_mobile/core/theme/app_theme.dart';
+import 'package:genwork_mobile/core/theme/gen_colors.dart';
 import 'package:genwork_mobile/data/models/material.dart';
 import 'package:genwork_mobile/data/models/work.dart';
 import 'package:genwork_mobile/data/repositories/materials_repository.dart';
@@ -160,6 +161,16 @@ void main() {
     expect(
       t.widget(find.byKey(const ValueKey('materials_supply_only'))),
       isA<FilterChip>(),
+    );
+    // Activo: relleno de acento, como el boceto.
+    expect(
+      t
+          .widget<FilterChip>(
+            find.byKey(const ValueKey('materials_supply_only')),
+          )
+          .color
+          ?.resolve({}),
+      GenColors.light.brandFill,
     );
     // T1: el interruptor tiene nombre y mide 48 dp.
     expect(
