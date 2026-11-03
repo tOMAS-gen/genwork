@@ -143,7 +143,7 @@ class _WorkMaterialsScreenState extends ConsumerState<WorkMaterialsScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           if (editable) ...[
-            // Buscador a lo ancho y "Solo insumos" en su propia fila
+            // Buscador a lo ancho y "Solo insumos" como chip de filtro debajo
             // (P07M-M2).
             TextField(
               key: const ValueKey('materials_search'),
@@ -155,25 +155,26 @@ class _WorkMaterialsScreenState extends ConsumerState<WorkMaterialsScreen> {
                 prefixIcon: Icon(AppIcons.search, size: AppIconSizes.action),
               ),
             ),
-            // El interruptor se anuncia como "Solo insumos" (T1).
-            MergeSemantics(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Solo insumos',
-                      style: AppTextStyles.body.copyWith(color: c.text),
-                    ),
-                  ),
-                  Switch(
-                    key: const ValueKey('materials_supply_only'),
-                    value: _supplyOnly,
-                    onChanged: (v) {
-                      setState(() => _supplyOnly = v);
-                      _search();
-                    },
-                  ),
-                ],
+            const SizedBox(height: AppSpacing.xs),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilterChip(
+                key: const ValueKey('materials_supply_only'),
+                label: const Text('Solo insumos'),
+                selected: _supplyOnly,
+                checkmarkColor: c.brand,
+                selectedColor: c.brandFill,
+                labelStyle: AppTextStyles.chip.copyWith(
+                  color: _supplyOnly ? c.brand : c.text,
+                ),
+                side: BorderSide(color: _supplyOnly ? c.brand : c.border),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppGeometry.chip,
+                ),
+                onSelected: (v) {
+                  setState(() => _supplyOnly = v);
+                  _search();
+                },
               ),
             ),
             const SizedBox(height: AppSpacing.sm),

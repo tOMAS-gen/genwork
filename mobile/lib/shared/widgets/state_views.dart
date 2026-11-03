@@ -101,6 +101,7 @@ class EmptyView extends StatelessWidget {
     this.icon = AppIcons.inbox,
     this.title,
     this.actionLabel,
+    this.filledAction = false,
     this.onAction,
     this.actionKey,
     this.framed = true,
@@ -110,6 +111,10 @@ class EmptyView extends StatelessWidget {
   final IconData icon;
   final String? title;
   final String? actionLabel;
+
+  /// La acción es lo único que se puede hacer en la pantalla: va rellena, no
+  /// tonal (P18).
+  final bool filledAction;
   final VoidCallback? onAction;
   final Key? actionKey;
 
@@ -169,12 +174,19 @@ class EmptyView extends StatelessWidget {
                 // Sin onAction, el botón queda deshabilitado (p. ej. mientras guarda).
                 if (actionLabel != null) ...[
                   const SizedBox(height: AppSpacing.md),
-                  FilledButton.tonal(
-                    key: actionKey,
-                    style: AppButtonStyles.tonal(context),
-                    onPressed: onAction,
-                    child: Text(actionLabel!),
-                  ),
+                  if (filledAction)
+                    FilledButton(
+                      key: actionKey,
+                      onPressed: onAction,
+                      child: Text(actionLabel!),
+                    )
+                  else
+                    FilledButton.tonal(
+                      key: actionKey,
+                      style: AppButtonStyles.tonal(context),
+                      onPressed: onAction,
+                      child: Text(actionLabel!),
+                    ),
                 ],
               ],
             ),

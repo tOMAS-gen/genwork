@@ -8,7 +8,6 @@ import '../../core/theme/gen_colors.dart';
 import '../../core/util/format.dart';
 import '../../data/models/work.dart';
 import '../../shared/widgets/color_dot.dart';
-import '../../shared/widgets/dashed_border.dart';
 import '../../shared/widgets/entity_header.dart';
 import '../../shared/widgets/workspace_panel.dart';
 import 'works_dashboard.dart';
@@ -201,16 +200,17 @@ class _WorkSummaryPanelState extends State<WorkSummaryPanel> {
             ),
           ),
           // Fecha límite debajo del avance, como `.work-due-summary`:
-          // selector punteado, "×" para quitarla y la urgencia.
+          // selector con contorno de campo, "×" para quitarla y la urgencia a
+          // la derecha (P07).
           section(
             'Fecha límite',
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xxs,
+            Row(
               children: [
-                DashedBorder(
-                  color: c.outline,
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: c.control),
+                    borderRadius: AppGeometry.control,
+                  ),
                   child: InkWell(
                     key: const ValueKey('work_due_pick'),
                     onTap: widget.onPickDue,
@@ -230,7 +230,12 @@ class _WorkSummaryPanelState extends State<WorkSummaryPanel> {
                             work.dueDate == null
                                 ? 'Sin fecha'
                                 : formatDueDate(work.dueDate!),
-                            style: AppTextStyles.body.copyWith(color: c.text),
+                            style: AppTextStyles.technical.copyWith(
+                              color: c.text,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -248,13 +253,18 @@ class _WorkSummaryPanelState extends State<WorkSummaryPanel> {
                       color: c.muted,
                     ),
                   ),
-                if (due != null)
-                  Text(
-                    due.label,
-                    style: AppTextStyles.body.copyWith(
-                      color: dueToneColor(c, due.tone),
+                if (due != null) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      due.label,
+                      textAlign: TextAlign.end,
+                      style: AppTextStyles.body.copyWith(
+                        color: dueToneColor(c, due.tone),
+                      ),
                     ),
                   ),
+                ],
               ],
             ),
           ),

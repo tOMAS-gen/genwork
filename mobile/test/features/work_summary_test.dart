@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genwork_mobile/core/theme/app_theme.dart';
+import 'package:genwork_mobile/core/theme/app_text_styles.dart';
+import 'package:genwork_mobile/shared/widgets/dashed_border.dart';
 import 'package:genwork_mobile/core/theme/gen_colors.dart';
 import 'package:genwork_mobile/data/models/work.dart';
 import 'package:genwork_mobile/features/works/work_summary.dart';
@@ -49,6 +51,16 @@ void main() {
       reason: 'como la web, la fecha va debajo del avance',
     );
     expect(find.text('29/10/2026'), findsOneWidget);
+    // P07: la fecha en mono, sin borde punteado, y la urgencia a la derecha.
+    expect(
+      t.widget<Text>(find.text('29/10/2026')).style?.fontFamily,
+      AppTextStyles.technical.fontFamily,
+    );
+    expect(find.byType(DashedBorder), findsNothing);
+    expect(
+      t.getTopRight(find.text('3 días restantes')).dx,
+      greaterThan(t.getTopRight(find.byKey(const ValueKey('work_due_pick'))).dx),
+    );
     final urgency = t.widget<Text>(find.text('3 días restantes'));
     expect(urgency.style?.color, GenColors.light.warningText);
     await t.tap(find.byKey(const ValueKey('work_due_pick')));

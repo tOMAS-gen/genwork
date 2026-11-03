@@ -369,7 +369,7 @@ class _TaskTileState extends State<TaskTile> {
           // Hijas con la línea guía a la izquierda, como `SubtaskList`.
           if (widget.showSubtasks && _expanded && task.subtasks.isNotEmpty)
             Container(
-              margin: const EdgeInsets.only(left: AppSpace.xxl),
+              margin: const EdgeInsets.only(left: AppSpace.lg),
               decoration: BoxDecoration(
                 border: Border(left: BorderSide(color: c.border, width: 2)),
               ),

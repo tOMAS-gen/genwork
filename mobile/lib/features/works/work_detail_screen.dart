@@ -221,7 +221,11 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
                         SliverPadding(
-                          padding: AppSpace.page.copyWith(bottom: 0),
+                          // El área táctil de 48 dp de la miga ya deja el aire.
+                          padding: AppSpace.page.copyWith(
+                            top: AppSpacing.xxs,
+                            bottom: 0,
+                          ),
                           sliver: SliverToBoxAdapter(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -239,7 +243,6 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
                                         : Routes.works,
                                   ),
                                 ),
-                                const SizedBox(height: AppSpace.md),
                                 WorkSummaryPanel(
                                   work: work,
                                   menu: menu,

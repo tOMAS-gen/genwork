@@ -356,6 +356,7 @@ class _FilesScreenState extends ConsumerState<FilesScreen> {
                             ? ''
                             : 'Este proyecto todavía no tiene carpeta de archivos. Habilitala para poder subir, organizar y compartir documentos.'
                                   '${data.canEnable ? '' : '\n\nUn administrador puede habilitar la carpeta.'}',
+                        filledAction: true,
                         actionKey: enabling
                             ? null
                             : const ValueKey('files_enable'),

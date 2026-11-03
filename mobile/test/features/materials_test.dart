@@ -157,6 +157,10 @@ void main() {
     final handle = t.ensureSemantics();
     final repo = await _mount(t);
     expect(find.text('Solo insumos'), findsOneWidget);
+    expect(
+      t.widget(find.byKey(const ValueKey('materials_supply_only'))),
+      isA<FilterChip>(),
+    );
     // T1: el interruptor tiene nombre y mide 48 dp.
     expect(
       t.getSemantics(find.byKey(const ValueKey('materials_supply_only'))).label,

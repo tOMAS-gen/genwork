@@ -11,6 +11,7 @@ import '../../data/repositories/catalogs_repository.dart';
 import '../../core/theme/app_geometry.dart';
 import '../../core/theme/app_icons.dart';
 import '../../shared/widgets/color_dot.dart';
+import '../../shared/widgets/dashed_border.dart';
 import '../../shared/widgets/gen_page_scaffold.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/workspace_panel.dart';
@@ -298,7 +299,9 @@ class _CatalogSettingsScreenState extends ConsumerState<CatalogSettingsScreen> {
                 const SizedBox(width: AppSpacing.xs),
                 FilledButton.icon(
                   key: const ValueKey('catalog_add'),
+                  // A la altura del selector de ámbito (P28).
                   style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, kMinInteractiveDimension),
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppSpacing.sm,
                     ),
@@ -565,19 +568,35 @@ class _CatalogSettingsScreenState extends ConsumerState<CatalogSettingsScreen> {
                           )
                         : _valueChip(value),
                   if (writable)
-                    ActionChip(
+                    // Punteado del alto del chip; responde en 48 dp (P28).
+                    InkWell(
                       key: ValueKey('catalog_add_value_${item['id']}'),
-                      onPressed: busy
+                      borderRadius: AppGeometry.chip,
+                      onTap: busy
                           ? null
                           : () => edit(null, keyId: item['id'], value: true),
-                      label: const Text('+ valor'),
-                      labelStyle: AppTextStyles.chip.copyWith(color: c.muted),
-                      side: BorderSide(color: c.outline),
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: AppGeometry.chip,
+                      child: SizedBox(
+                        height: kMinInteractiveDimension,
+                        child: Center(
+                          widthFactor: 1,
+                          child: DashedBorder(
+                            color: c.outline,
+                            radius: AppGeometry.chip,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs,
+                                vertical: AppSpacing.xxs,
+                              ),
+                              child: Text(
+                                '+ valor',
+                                style: AppTextStyles.chip.copyWith(
+                                  color: c.muted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      backgroundColor: c.surface,
-                      materialTapTargetSize: MaterialTapTargetSize.padded,
                     ),
                 ],
               ),

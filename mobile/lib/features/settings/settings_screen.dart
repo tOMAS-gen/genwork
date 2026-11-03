@@ -771,23 +771,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            timezone.split('/').last.replaceAll('_', ' '),
-                            key: const ValueKey('settings_timezone_city'),
-                            style: AppTextStyles.cardTitle.copyWith(
-                              color: c.text,
-                            ),
-                          ),
-                          Text(
-                            timezone,
-                            style: AppTextStyles.technical.copyWith(
-                              color: c.muted,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        timezone.split('/').last.replaceAll('_', ' '),
+                        key: const ValueKey('settings_timezone_city'),
+                        style: AppTextStyles.cardTitle.copyWith(color: c.text),
                       ),
                     ),
                     TextButton.icon(
@@ -812,6 +799,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       label: const Text('Cambiar'),
                     ),
                   ],
+                ),
+                Text(
+                  timezone,
+                  key: const ValueKey('settings_timezone_iana'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.technical.copyWith(color: c.muted),
                 ),
                 Divider(height: AppSpacing.lg, color: c.border),
                 Text(
@@ -1032,6 +1026,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       leading: InitialsAvatar(name: '$name'),
       title: name,
       subtitle: '${u['email']}',
+      actionTrailing: true,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

@@ -415,6 +415,23 @@ void main() {
       // Un anillo por tarea pendiente (dos por sector).
       expect(find.byType(StatusRing), findsNWidgets(4));
       expect(find.text('Subtarea de: Tarea principal'), findsOneWidget);
+      // P10-M4: pendientes y porcentaje en el renglón del nombre.
+      expect(
+        t.getCenter(find.byKey(const ValueKey('board_pending_s'))).dy,
+        closeTo(
+          t
+              .getCenter(
+                find
+                    .descendant(
+                      of: find.byKey(const ValueKey('board_open_sector_s')),
+                      matching: find.text('Diseño'),
+                    )
+                    .first,
+              )
+              .dy,
+          4,
+        ),
+      );
       expect(find.byType(Checkbox), findsNothing);
       expect(find.byType(TextField), findsNothing);
       await tap(t, 'board_open_sector_s');

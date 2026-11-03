@@ -935,6 +935,15 @@ void main() {
     expect(find.text('0 proyectos vinculados'), findsOneWidget);
     expect(find.text('Espacio personal'), findsOneWidget); // ámbito personal
     expect(find.byKey(const ValueKey('sector_filter')), findsOneWidget);
+    // P12: a todo el ancho de la card.
+    expect(
+      tester
+          .widget<SegmentedButton<bool?>>(
+            find.byKey(const ValueKey('sector_filter')),
+          )
+          .expandedInsets,
+      EdgeInsets.zero,
+    );
     expect(find.byKey(const ValueKey('task_view_toggle')), findsOneWidget);
     expect(find.textContaining('Sin tareas todavía'), findsOneWidget);
   });

@@ -90,9 +90,10 @@ class GenSectionHeader extends StatelessWidget {
       children: [
         Padding(
           // Margen de página: la misma línea de 16 dp que el contenido (PS2).
-          padding: const EdgeInsets.fromLTRB(
+          // Con miga, su área táctil de 48 dp ya deja el aire de arriba.
+          padding: EdgeInsets.fromLTRB(
             AppSpace.gutter,
-            AppSpacing.md,
+            breadcrumb == null ? AppSpacing.md : AppSpacing.xxs,
             AppSpace.gutter,
             0,
           ),

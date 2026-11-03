@@ -149,14 +149,14 @@ class GroupDetailScreen extends ConsumerWidget {
             child: ListView(
               key: const ValueKey('group_detail_list'),
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: AppSpace.page,
+              // El área táctil de 48 dp de la miga ya deja el aire.
+              padding: AppSpace.page.copyWith(top: AppSpacing.xxs),
               children: [
                 Breadcrumb(
                   rootKey: const ValueKey('group_breadcrumb_root'),
                   rootLabel: 'Grupos',
                   onRoot: () => context.go(Routes.groups),
                 ),
-                const SizedBox(height: AppSpace.sm),
                 // El mismo encabezado de entidad que sector y proyecto: en una
                 // card (P14-M1).
                 WorkspacePanel(
@@ -268,28 +268,23 @@ class GroupDetailScreen extends ConsumerWidget {
                         ),
                         title: member.name.isEmpty ? member.email : member.name,
                         subtitle: member.email,
+                        actionTrailing: true,
+                        // Rol como chip neutro debajo del correo, sin recortar
+                        // el nombre; el admin principal con estrella, sin
+                        // color propio (P14-M3).
+                        footer:
+                            member.id == group.ownerId || member.role == 'ADMIN'
+                            ? StatusChip(
+                                label: member.id == group.ownerId
+                                    ? '★ admin principal'
+                                    : 'admin',
+                                color: c.muted,
+                                fill: c.hover,
+                              )
+                            : null,
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            // Rol como chip neutro; el admin principal con
-                            // estrella, sin color propio (P14-M3).
-                            if (member.id == group.ownerId ||
-                                member.role == 'ADMIN')
-                              // Acotado: con texto grande, el nombre conserva
-                              // el ancho y el chip se trunca.
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth:
-                                      MediaQuery.sizeOf(context).width * .28,
-                                ),
-                                child: StatusChip(
-                                  label: member.id == group.ownerId
-                                      ? '★ admin principal'
-                                      : 'admin',
-                                  color: c.muted,
-                                  fill: c.hover,
-                                ),
-                              ),
                             // La columna del "⋯" se reserva en todas las
                             // filas.
                             if (!canManage || member.id == group.ownerId)
