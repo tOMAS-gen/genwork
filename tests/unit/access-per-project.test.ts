@@ -493,3 +493,152 @@ describe("/proyecto en el texto de una tarea", () => {
     expect((await resolve(member(), "Secreto")).workId).toBe(target.id);
   });
 });
+
+describe("carpetas de proyectos (feature 063)", () => {
+  const FOLDER = randomUUID();
+  const OTHER_FOLDER = randomUUID();
+  const folderOf = (id: string) => ({
+    id,
+    name: id === FOLDER ? "Acme" : "Cliente reservado",
+    groupId: id === FOLDER ? GROUP : OTHER_GROUP,
+    ownerId: null,
+    group: { id: id === FOLDER ? GROUP : OTHER_GROUP, name: "Grupo", publicRead: false },
+    _count: { works: 1 },
+  });
+  const publicFolder = { ...folderOf(FOLDER), group: { id: GROUP, name: "Grupo", publicRead: true } };
+  const reader = () => userCtx({ globalRole: "READER", memberGroupIds: new Set([GROUP]) });
+
+  beforeEach(() => {
+    state.db["projectFolder.findUnique"] = (({ where }: { where: { id: string } }) =>
+      where.id === FOLDER || where.id === OTHER_FOLDER ? folderOf(where.id) : null) as never;
+    state.db["projectFolder.findMany"] = (() => [folderOf(FOLDER), folderOf(OTHER_FOLDER)]) as never;
+    state.db["projectFolder.update"] = (() => folderOf(FOLDER)) as never;
+    state.db["projectFolder.create"] = (() => folderOf(FOLDER)) as never;
+  });
+
+  async function renameAndDelete(id: string) {
+    const { PATCH, DELETE } = await import("@/app/api/project-folders/[id]/route");
+    return [
+      await PATCH(req("PATCH", { name: "Otra" }), params({ id })),
+      await DELETE(req("DELETE"), params({ id })),
+    ];
+  }
+
+  it("API: una carpeta que no se ve responde igual que una inexistente", async () => {
+    state.ctx = member();
+    const hidden = await renameAndDelete(OTHER_FOLDER);
+    const missing = await renameAndDelete(randomUUID());
+    expect(hidden.map((r) => r.status)).toEqual([404, 404]);
+    expect(missing.map((r) => r.status)).toEqual([404, 404]);
+    expect(await hidden[0].json()).toEqual(await missing[0].json());
+    expect(wrote()).toEqual([]);
+  });
+
+  it("API: quien solo lee el grupo recibe 403 y no escribe", async () => {
+    state.db["projectFolder.findUnique"] = (() => publicFolder) as never;
+    expect((await renameAndDelete(FOLDER)).map((r) => r.status)).toEqual([403, 403]);
+    expect(wrote()).toEqual([]);
+  });
+
+  it("API: quien opera el grupo renombra y borra", async () => {
+    state.ctx = member();
+    expect((await renameAndDelete(FOLDER)).map((r) => r.status)).toEqual([200, 204]);
+    expect(wrote()).toEqual(["projectFolder.update", "projectFolder.delete"]);
+  });
+
+  it("API: no se crea en un grupo ajeno ni con cuenta de solo lectura", async () => {
+    const { POST } = await import("@/app/api/project-folders/route");
+    const create = () => POST(req("POST", { name: "Nueva", groupId: GROUP }), undefined as never);
+    expect((await create()).status).toBe(403);
+    state.ctx = reader();
+    expect((await create()).status).toBe(403);
+    expect(wrote()).toEqual([]);
+  });
+
+  it("API y MCP: el listado solo trae las carpetas que se ven, también filtrando por grupo", async () => {
+    state.ctx = member();
+    const { GET } = await import("@/app/api/project-folders/route");
+    for (const query of ["", `?groupId=${OTHER_GROUP}`]) {
+      const res = await GET(req("GET", undefined, `http://localhost/api/project-folders${query}`), undefined as never);
+      expect(((await res.json()) as { id: string }[]).map((f) => f.id)).toEqual([FOLDER]);
+    }
+    const { registerProjectFolderTools } = await import("@/lib/mcp/tools/projectFolders");
+    const out = await mcpTool(registerProjectFolderTools, "projectFolder.list", { groupId: OTHER_GROUP });
+    expect(JSON.stringify(out)).not.toContain("Cliente reservado");
+  });
+
+  it.each([
+    ["projectFolder.rename", { name: "Otra" }],
+    ["projectFolder.delete", {}],
+  ])("MCP: %s sin acceso no escribe ni revela la carpeta", async (name, extra) => {
+    state.ctx = member();
+    const { registerProjectFolderTools } = await import("@/lib/mcp/tools/projectFolders");
+    const run = (projectFolderId: string) =>
+      mcpTool(registerProjectFolderTools, name, { projectFolderId, ...extra });
+    const hidden = await run(OTHER_FOLDER);
+    expect(hidden.isError).toBe(true);
+    expect(hidden).toEqual(await run(randomUUID()));
+    expect(wrote()).toEqual([]);
+  });
+
+  it.each([
+    ["projectFolder.rename", { name: "Otra" }],
+    ["projectFolder.delete", {}],
+  ])("MCP: %s con cuenta de solo lectura no escribe", async (name, extra) => {
+    state.ctx = reader();
+    state.db["projectFolder.findUnique"] = (() => publicFolder) as never;
+    const { registerProjectFolderTools } = await import("@/lib/mcp/tools/projectFolders");
+    const out = await mcpTool(registerProjectFolderTools, name, { projectFolderId: FOLDER, ...extra });
+    expect(out.isError).toBe(true);
+    expect(wrote()).toEqual([]);
+  });
+
+  describe("al editar o crear un proyecto", () => {
+    async function patch(body: object) {
+      const { PATCH } = await import("@/app/api/works/[id]/route");
+      return PATCH(req("PATCH", body), params({ id: WORK }));
+    }
+
+    beforeEach(() => {
+      state.ctx = member();
+      state.db["projectStage.findUnique"] = (({ where }: { where: { id: string } }) => ({
+        groupId: where.id === STAGE ? GROUP : OTHER_GROUP,
+        ownerId: null,
+      })) as never;
+    });
+
+    it("una carpeta de otro ámbito responde igual que una inexistente", async () => {
+      const hidden = await patch({ projectFolderId: OTHER_FOLDER });
+      const missing = await patch({ projectFolderId: randomUUID() });
+      expect([hidden.status, missing.status]).toEqual([400, 400]);
+      expect(await hidden.json()).toEqual(await missing.json());
+
+      const { POST } = await import("@/app/api/works/route");
+      const created = await POST(
+        req("POST", { name: "Nuevo", groupId: GROUP, projectFolderId: OTHER_FOLDER }),
+        undefined as never,
+      );
+      expect(created.status).toBe(400);
+      expect(wrote()).toEqual([]);
+    });
+
+    it("carpeta y etapa se validan juntas: si una no corresponde, no se guarda nada", async () => {
+      expect((await patch({ projectFolderId: FOLDER, stageId: randomUUID() })).status).toBe(404);
+      expect((await patch({ projectFolderId: OTHER_FOLDER, stageId: STAGE })).status).toBe(400);
+      expect(wrote()).toEqual([]);
+    });
+
+    it("carpeta y etapa del mismo grupo se guardan juntas", async () => {
+      expect((await patch({ projectFolderId: FOLDER, stageId: STAGE })).status).toBe(200);
+      expect(state.calls.find((c) => c.op === "work.update")?.args).toMatchObject({
+        data: { projectFolderId: FOLDER, stageId: STAGE },
+      });
+    });
+
+    it("sin acceso al proyecto responde 404 sin consultar la carpeta", async () => {
+      state.ctx = outsider();
+      expect((await patch({ projectFolderId: FOLDER })).status).toBe(404);
+      expect(state.calls.some((c) => c.op.startsWith("projectFolder."))).toBe(false);
+    });
+  });
+});
