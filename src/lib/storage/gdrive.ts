@@ -28,6 +28,38 @@ const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 /** Tope de niveles al subir por `parents` para validar que un ID está dentro del trabajo. */
 const MAX_FOLDER_DEPTH = 32;
+/** Reintentos ante errores temporales de Drive (red, 429, 5xx): esperas de 1, 2 y 4 s. */
+const MAX_RETRIES = 3;
+const RETRY_BASE_MS = 1_000;
+
+/**
+ * `fetch` contra Drive con reintentos. Un 429 es un rechazo y siempre se puede
+ * repetir; ante un 5xx o un corte de red no se sabe si Drive llegó a aplicar el
+ * pedido, así que solo se repite si `repeatable` (por defecto, todo menos POST:
+ * crear dos veces un archivo, una carpeta o un permiso los duplica).
+ */
+async function driveFetch(
+  url: string,
+  init: RequestInit,
+  { repeatable = init.method !== "POST" }: { repeatable?: boolean } = {},
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= MAX_RETRIES;
+    try {
+      const res = await fetch(url, init);
+      // El borrado de un intento anterior sí se había aplicado.
+      if (init.method === "DELETE" && attempt > 0 && res.status === 404) {
+        return new Response(null, { status: 204 });
+      }
+      if (last || !(res.status === 429 || (repeatable && res.status >= 500))) return res;
+      await res.body?.cancel().catch(() => undefined);
+    } catch (err) {
+      // TypeError = fallo de red de `fetch`.
+      if (last || !repeatable || !(err instanceof TypeError)) throw err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, RETRY_BASE_MS * 2 ** attempt));
+  }
+}
 
 interface DriveFile {
   id: string;
@@ -61,7 +93,7 @@ export class GoogleDriveProvider implements StorageProvider {
   ): Promise<unknown> {
     const token = await this.token();
     const qs = new URLSearchParams({ supportsAllDrives: "true", ...(opts.query ?? {}) });
-    const res = await fetch(`${DRIVE_API}${path}?${qs}`, {
+    const res = await driveFetch(`${DRIVE_API}${path}?${qs}`, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -251,14 +283,19 @@ export class GoogleDriveProvider implements StorageProvider {
     const post = Buffer.from(`\r\n--${boundary}--`, "utf8");
     const body = Buffer.concat([pre, buffer, post]);
 
-    const res = await fetch(`${DRIVE_UPLOAD}?uploadType=multipart&supportsAllDrives=true&fields=id`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": `multipart/related; boundary=${boundary}`,
+    // Solo se repite ante 429: tras un 5xx o un corte el archivo pudo haberse
+    // creado y Drive admite nombres repetidos, así que repetir lo duplicaría.
+    const res = await driveFetch(
+      `${DRIVE_UPLOAD}?uploadType=multipart&supportsAllDrives=true&fields=id`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": `multipart/related; boundary=${boundary}`,
+        },
+        body,
       },
-      body,
-    });
+    );
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
       throw new Error(`Google Drive upload falló (HTTP ${res.status}): ${detail}`);
@@ -282,17 +319,22 @@ export class GoogleDriveProvider implements StorageProvider {
     origin?: string;
   }): Promise<{ uploadUrl: string }> {
     const token = await this.token();
-    const res = await fetch(`${DRIVE_UPLOAD}?uploadType=resumable&supportsAllDrives=true&fields=id`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json; charset=UTF-8",
-        "X-Upload-Content-Length": String(input.size),
-        ...(input.mimeType ? { "X-Upload-Content-Type": input.mimeType } : {}),
-        ...(input.origin ? { Origin: input.origin } : {}),
+    // Repetible: abrir una sesión no crea ningún archivo.
+    const res = await driveFetch(
+      `${DRIVE_UPLOAD}?uploadType=resumable&supportsAllDrives=true&fields=id`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json; charset=UTF-8",
+          "X-Upload-Content-Length": String(input.size),
+          ...(input.mimeType ? { "X-Upload-Content-Type": input.mimeType } : {}),
+          ...(input.origin ? { Origin: input.origin } : {}),
+        },
+        body: JSON.stringify({ name: input.fileName, parents: [input.folderPath] }),
       },
-      body: JSON.stringify({ name: input.fileName, parents: [input.folderPath] }),
-    });
+      { repeatable: true },
+    );
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
       throw new Error(`Google Drive upload session falló (HTTP ${res.status}): ${detail}`);
@@ -304,7 +346,7 @@ export class GoogleDriveProvider implements StorageProvider {
 
   async read(filePath: string): Promise<Readable> {
     const token = await this.token();
-    const res = await fetch(
+    const res = await driveFetch(
       `${DRIVE_API}/files/${filePath}?alt=media&supportsAllDrives=true`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
@@ -313,6 +355,27 @@ export class GoogleDriveProvider implements StorageProvider {
       throw new Error(`Google Drive read falló (HTTP ${res.status}): ${detail}`);
     }
     return Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
+  }
+
+  /** Falla si el archivo no se puede descargar (no existe, sin acceso o documento de Google). */
+  async assertDownloadable(filePath: string): Promise<void> {
+    let file: DriveFile;
+    try {
+      file = (await this.api("GET", `/files/${encodeURIComponent(filePath)}`, {
+        query: { fields: "mimeType" },
+      })) as DriveFile;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("HTTP 404")) {
+        throw Object.assign(new Error(`No existe "${filePath}"`), { code: "NOT_FOUND" });
+      }
+      throw err;
+    }
+    // Docs, Sheets, etc. no tienen contenido binario: `alt=media` responde 403.
+    if (file.mimeType.startsWith("application/vnd.google-apps.")) {
+      throw Object.assign(new Error("Es un documento de Google: abrilo desde Google Drive"), {
+        code: "NOT_DOWNLOADABLE",
+      });
+    }
   }
 
   private mapFile(f: DriveFile): StorageFileInfo {
