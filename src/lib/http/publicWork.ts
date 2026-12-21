@@ -15,3 +15,16 @@ export function toPublicAttachment<T extends { nextcloudPath?: string }>(
   delete copy.nextcloudPath;
   return copy;
 }
+
+/**
+ * Registro de archivado sin la ruta del paquete en el servidor. `error` también se
+ * quita: es el mensaje crudo del armado y puede traer esa misma ruta.
+ */
+export function toPublicArchive<T extends { packagePath?: string | null; error?: string | null }>(
+  archive: T,
+): Omit<T, "packagePath" | "error"> {
+  const copy = { ...archive };
+  delete copy.packagePath;
+  delete copy.error;
+  return copy;
+}

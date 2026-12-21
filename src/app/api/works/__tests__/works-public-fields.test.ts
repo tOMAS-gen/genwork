@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /** Ninguna respuesta de proyecto incluye las rutas internas del proveedor de archivos. */
 
 const ROOT = "/RAIZ_EMPRESA/GRUPO/PROYECTO_001";
+const ARCHIVE_DIR = "/srv/archivados";
 
 const mocks = vi.hoisted(() => ({
   work: {} as Record<string, unknown>,
@@ -50,7 +51,12 @@ vi.mock("@/lib/db/client", () => {
           attachments: [
             { id: "att-1", fileName: "plano.png", size: 4, mimeType: "image/png", nextcloudPath: `${ROOT}/plano.png` },
           ],
-          archive: null,
+          archive: {
+            workId: "work-1",
+            status: "FAILED",
+            packagePath: `${ARCHIVE_DIR}/work-1.zip`,
+            error: `ENOENT: no such file or directory, open '${ARCHIVE_DIR}/work-1.zip'`,
+          },
           labels: [],
           tasks: [],
           objectives: [],
@@ -93,13 +99,15 @@ beforeEach(() => {
 });
 
 describe("respuestas de proyectos sin rutas del proveedor", () => {
-  it("detalle: el adjunto conserva sus datos sin la ruta", async () => {
+  it("detalle: adjunto y archivado conservan sus datos sin las rutas", async () => {
     const res = await detail.GET(request(), params);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(JSON.stringify(body)).not.toContain(ROOT);
     expect(body).not.toHaveProperty("nextcloudFolderPath");
     expect(body.attachments).toEqual([{ id: "att-1", fileName: "plano.png", size: 4, mimeType: "image/png" }]);
+    expect(JSON.stringify(body)).not.toContain(ARCHIVE_DIR);
+    expect(body.archive).toEqual({ workId: "work-1", status: "FAILED" });
   });
 
   it.each([

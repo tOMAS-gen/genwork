@@ -49,7 +49,6 @@ describe("GET /api/attachments/[id]", () => {
   });
 
   it.each([
-    "image/svg+xml",
     "text/html",
     "application/xhtml+xml",
     "text/xml",
@@ -65,6 +64,22 @@ describe("GET /api/attachments/[id]", () => {
     );
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(await res.text()).toBe("contenido");
+  });
+
+  it("el SVG conserva su tipo para verse en <img>, pero se descarga y sin permisos", async () => {
+    const res = await serve("image/svg+xml", "logo.svg");
+    expect(res.headers.get("Content-Type")).toBe("image/svg+xml");
+    expect(res.headers.get("Content-Disposition")).toMatch(/^attachment; filename="logo\.svg"/);
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Content-Security-Policy")).toMatch(/default-src 'none'.*sandbox/);
+  });
+
+  it("un nombre con comillas o saltos de línea no altera el header", async () => {
+    const res = await serve("text/html", 'a"; x=1\r\nX-Otro: 1.html');
+    expect(res.headers.get("Content-Disposition")).toBe(
+      "attachment; filename=\"a_; x=1__X-Otro: 1.html\"; filename*=UTF-8''a%22%3B%20x%3D1%0D%0AX-Otro%3A%201.html",
+    );
+    expect(res.headers.get("X-Otro")).toBeNull();
   });
 
   it("sin acceso al proyecto responde 404", async () => {
