@@ -8,6 +8,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ProgressRing } from "@/components/ui/ProgressRing";
 import { UploadAbortedError, uploadWorkFile } from "./uploadFile";
+import { downloadWorkFile } from "./downloadFile";
 
 interface StorageFileInfo {
   name: string;
@@ -134,6 +135,7 @@ export function FilesBrowser({
   const [enableError, setEnableError] = useState<string | null>(null);
   const [enableErrorLinkUrl, setEnableErrorLinkUrl] = useState<string | null>(null);
   const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const [downloadError, setDownloadError] = useState<{ message: string; linkUrl?: string } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -172,6 +174,7 @@ export function FilesBrowser({
     setLoading(true);
     setError(null);
     setErrorLinkUrl(null);
+    setDownloadError(null);
     const url = `/api/works/${workId}/files?path=${encodeURIComponent(currentPath)}`;
     void api<FilesResponse>(url)
       .then((data) => {
@@ -348,8 +351,22 @@ export function FilesBrowser({
     if (nextcloudUrl) window.open(nextcloudUrl, "_blank");
   };
 
-  const downloadUrl = (file: StorageFileInfo) =>
-    `/api/works/${workId}/files/download?path=${encodeURIComponent(file.path)}&name=${encodeURIComponent(file.name)}`;
+  const handleDownload = useCallback(
+    async (file: StorageFileInfo) => {
+      setDownloadError(null);
+      try {
+        await downloadWorkFile(workId, file);
+      } catch (err) {
+        const identity = parseStorageIdentityError(err);
+        setDownloadError(
+          identity
+            ? { message: STORAGE_IDENTITY_MESSAGE, linkUrl: identity.linkUrl }
+            : { message: `No se pudo descargar "${file.name}": ${(err as Error).message}` },
+        );
+      }
+    },
+    [workId],
+  );
 
   const confirmDelete = useCallback(async () => {
     if (!deleteTarget) return;
@@ -658,6 +675,16 @@ export function FilesBrowser({
         </ul>
       )}
 
+      {downloadError && (
+        <div role="alert" style={{ marginBottom: "var(--space-3)" }}>
+          {downloadError.linkUrl ? (
+            <StorageIdentityNotice message={downloadError.message} linkUrl={downloadError.linkUrl} />
+          ) : (
+            <p style={{ color: "var(--danger)", margin: 0 }}>{downloadError.message}</p>
+          )}
+        </div>
+      )}
+
       {!folderPending && currentPath && (
         <div className="file-explorer-breadcrumb">
           <button type="button" onClick={() => setTrail([])}>
@@ -757,16 +784,18 @@ export function FilesBrowser({
               </span>
               <span style={{ display: "inline-flex", gap: "var(--space-1)", flexShrink: 0 }}>
                 {!file.isDirectory && (
-                  <a
-                    href={downloadUrl(file)}
-                    download
+                  <button
+                    type="button"
                     className="icon-btn"
                     title="Descargar"
                     aria-label={`Descargar ${file.name}`}
-                    onClick={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDownload(file);
+                    }}
                   >
                     <Download size={16} />
-                  </a>
+                  </button>
                 )}
                 <button
                   type="button"
