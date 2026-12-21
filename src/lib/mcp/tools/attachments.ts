@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/client";
 import { conflict, forbidden, notFound } from "@/server/api";
 import { access } from "@/lib/domain/permissions";
 import { getStorageProvider } from "@/lib/storage";
+import { assertSafeName } from "@/lib/storage/access-check";
 import { emit } from "@/server/events";
 import type { McpAuth } from "@/server/mcp-auth";
 import { toolSuccess, toToolErrorResult } from "@/lib/mcp/errors";
@@ -85,6 +86,7 @@ export function registerAttachmentTools(server: McpServer, ctx: McpAuth): void {
     async ({ workId, fileName, mimeType, contentBase64 }) => {
       try {
         const work = await getWorkAccess(ctx, workId, "operate");
+        assertSafeName(fileName);
         if (!work.nextcloudFolderPath) {
           throw conflict("La carpeta del proyecto todavía no está lista; reintentá en unos segundos");
         }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ApiError, badRequest, conflict, withApi } from "@/server/api";
 import { requireInternal } from "@/server/guards";
-import { assertWorkAccess, resolveWorkPath } from "@/lib/storage/access-check";
+import { assertSafeName, assertWorkAccess, resolveWorkPath, toClientPath } from "@/lib/storage/access-check";
 import { getStorageProvider } from "@/lib/storage";
 import { StorageIdentityMissingError } from "@/lib/storage/identity";
 
@@ -32,6 +32,8 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { p
   if (!name) {
     throw new ApiError(400, "INVALID_NAME", "El nombre de la carpeta no puede estar vacío");
   }
+
+  assertSafeName(name);
 
   const clientPath = typeof body.path === "string" ? body.path : undefined;
 
@@ -81,7 +83,7 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { p
 
   try {
     const { path } = await storage.createFolder({ folderPath, name });
-    return NextResponse.json({ path }, { status: 201 });
+    return NextResponse.json({ path: toClientPath(work.nextcloudFolderPath, path) }, { status: 201 });
   } catch (err) {
     const code = (err as { code?: string } | undefined)?.code;
     if (code === "ALREADY_EXISTS") {

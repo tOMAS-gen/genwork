@@ -5,6 +5,7 @@ import { badRequest, withApi } from "@/server/api";
 import { requireWriter } from "@/server/guards";
 import { emit } from "@/server/events";
 import { resolveUploadTarget, uploadFileName } from "@/server/workUpload";
+import { toClientPath } from "@/lib/storage/access-check";
 
 /**
  * Subida en streaming de un archivo al visor del proyecto, para proveedores
@@ -23,7 +24,11 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { p
   const fileName = uploadFileName(url.searchParams.get("name"));
   if (!req.body) throw badRequest("Falta el contenido del archivo");
 
-  const { storage, folderPath } = await resolveUploadTarget(session.user.id, id, url.searchParams.get("path"));
+  const { storage, folderPath, rootPath } = await resolveUploadTarget(
+    session.user.id,
+    id,
+    url.searchParams.get("path"),
+  );
   const { filePath } = await storage.upload({
     folderPath,
     fileName,
@@ -31,5 +36,5 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { p
   });
 
   emit({ type: "work-changed", workId: id });
-  return NextResponse.json({ name: fileName, path: filePath }, { status: 201 });
+  return NextResponse.json({ name: fileName, path: toClientPath(rootPath, filePath) }, { status: 201 });
 });
