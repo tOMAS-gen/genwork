@@ -135,9 +135,11 @@ const BAD_PATHS = [
   "..__PATH_SEPARATOR_POSIX__otro",
   "a__PATH_SEPARATOR_WINDOWS__..",
   "..__PATH_SEPARATOR_POSIX/otro",
+  "PATH_SEPARATOR_WINDOWS__otro.txt",
+  "planos/PATH_SEPARATOR_WINDOWS/otro",
 ];
 
-const BAD_NAMES = ["..", ".", "../otro", "a/b", "a\\b", "%2e%2e", "%2e%2e%2fotro", "a\0b", "..__PATH_SEPARATOR_POSIX__b"];
+const BAD_NAMES = ["..", ".", "../otro", "a/b", "a\\b", "%2e%2e", "%2e%2e%2fotro", "a\0b", "..__PATH_SEPARATOR_POSIX__b", "PATH_SEPARATOR_WINDOWS__"];
 
 const PROVIDER_OPS = [
   "listShallow",
@@ -314,7 +316,7 @@ it("un texto que no es Unicode válido no sirve como ruta ni como nombre", () =>
 describe("Nextcloud — el proveedor no manda rutas no canónicas", () => {
   const provider = BACKENDS[0]!.create();
 
-  it.each(["/G/V/../OTRO", "/G/V/..__PATH_SEPARATOR_POSIX__OTRO"])("%s", async (path) => {
+  it.each(["/G/V/../OTRO", "/G/V/..__PATH_SEPARATOR_POSIX__OTRO", "/G/V/PATH_SEPARATOR_WINDOWS__"])("%s", async (path) => {
     await expect(provider.listShallow(path)).rejects.toThrow("inválida");
     await expect(provider.deleteFolder(path)).rejects.toThrow("inválida");
     await expect(provider.createFolder({ folderPath: path, name: "x" })).rejects.toThrow("inválida");

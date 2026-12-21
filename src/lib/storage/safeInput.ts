@@ -8,8 +8,11 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const SEPARATORS = /[/\\]/;
 /** Medio par suelto de UTF-16: no se puede codificar en una URL. */
 const LONE_SURROGATE = /\p{Surrogate}/u;
-/** Prefijo que la librería `webdav` reserva para sus separadores al codificar rutas. */
-const RESERVED_TOKEN = "__PATH_SEPARATOR_";
+/**
+ * Marca que la librería `webdav` reserva para sus separadores al codificar rutas.
+ * Va sin los `__` de los extremos: al codificar, los puede aportar el separador vecino.
+ */
+const RESERVED_TOKEN = "PATH_SEPARATOR_";
 
 /** Deshace el percent-encoding, incluso repetido; un `%` suelto queda igual. */
 function decodeFully(value: string): string {
