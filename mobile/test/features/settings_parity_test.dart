@@ -546,6 +546,10 @@ void main() {
           .height,
       lessThan(40),
     );
+    expect(
+      t.getSemantics(addValue),
+      isSemantics(label: '+ valor', isButton: true, hasTapAction: true),
+    );
     await tap(t, 'catalog_add_value_local');
     await enter(t, 'settings_field_name', 'Prioritario');
     await tap(t, 'color_#ef4444');

@@ -569,28 +569,32 @@ class _CatalogSettingsScreenState extends ConsumerState<CatalogSettingsScreen> {
                         : _valueChip(value),
                   if (writable)
                     // Punteado del alto del chip; responde en 48 dp (P28).
-                    InkWell(
-                      key: ValueKey('catalog_add_value_${item['id']}'),
-                      borderRadius: AppGeometry.chip,
-                      onTap: busy
-                          ? null
-                          : () => edit(null, keyId: item['id'], value: true),
-                      child: SizedBox(
-                        height: kMinInteractiveDimension,
-                        child: Center(
-                          widthFactor: 1,
-                          child: DashedBorder(
-                            color: c.outline,
-                            radius: AppGeometry.chip,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xs,
-                                vertical: AppSpacing.xxs,
-                              ),
-                              child: Text(
-                                '+ valor',
-                                style: AppTextStyles.chip.copyWith(
-                                  color: c.muted,
+                    Semantics(
+                      button: true,
+                      enabled: !busy,
+                      child: InkWell(
+                        key: ValueKey('catalog_add_value_${item['id']}'),
+                        borderRadius: AppGeometry.chip,
+                        onTap: busy
+                            ? null
+                            : () => edit(null, keyId: item['id'], value: true),
+                        child: SizedBox(
+                          height: kMinInteractiveDimension,
+                          child: Center(
+                            widthFactor: 1,
+                            child: DashedBorder(
+                              color: c.outline,
+                              radius: AppGeometry.chip,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.xs,
+                                  vertical: AppSpacing.xxs,
+                                ),
+                                child: Text(
+                                  '+ valor',
+                                  style: AppTextStyles.chip.copyWith(
+                                    color: c.muted,
+                                  ),
                                 ),
                               ),
                             ),

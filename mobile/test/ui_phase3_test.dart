@@ -944,6 +944,11 @@ void main() {
           .expandedInsets,
       EdgeInsets.zero,
     );
+    // Los rótulos no se parten en 360 dp.
+    expect(
+      tester.getSize(find.text('Pendientes')).height,
+      tester.getSize(find.text('Todas')).height,
+    );
     expect(find.byKey(const ValueKey('task_view_toggle')), findsOneWidget);
     expect(find.textContaining('Sin tareas todavía'), findsOneWidget);
   });

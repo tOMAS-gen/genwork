@@ -22,6 +22,51 @@ WorkDetail _work() => WorkDetail.fromJson({
 void main() {
   setUpAll(() => initializeDateFormatting('es'));
 
+  for (final (width, scale) in [(800.0, 1.0), (320.0, 1.0), (320.0, 2.0)]) {
+    testWidgets('la urgencia no se parte a $width dp con texto x$scale', (
+      t,
+    ) async {
+      t.view.physicalSize = Size(width, 2400);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: Size(width, 2400),
+              textScaler: TextScaler.linear(scale),
+            ),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: WorkSummaryPanel(
+                  work: _work(),
+                  now: DateTime(2026, 10, 29),
+                  onPickDue: () {},
+                  onClearDue: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(t.takeException(), isNull);
+      final urgency = find.text('Vence hoy');
+      final date = find.byKey(const ValueKey('work_due_pick'));
+      // Un solo renglón: tan alta como la fecha, que nunca se parte.
+      expect(t.getSize(urgency).height, lessThan(t.getSize(date).height));
+      if (width == 800) {
+        // Entra al lado: contra el borde derecho de la card.
+        expect(t.getCenter(urgency).dy, closeTo(t.getCenter(date).dy, 1));
+        expect(
+          t.getTopRight(find.byType(WorkSummaryPanel)).dx -
+              t.getTopRight(urgency).dx,
+          lessThan(24),
+        );
+      }
+    });
+  }
+
   testWidgets('fecha límite debajo del avance, con urgencia, ✕ y etiquetas', (
     t,
   ) async {
@@ -59,7 +104,9 @@ void main() {
     expect(find.byType(DashedBorder), findsNothing);
     expect(
       t.getTopRight(find.text('3 días restantes')).dx,
-      greaterThan(t.getTopRight(find.byKey(const ValueKey('work_due_pick'))).dx),
+      greaterThan(
+        t.getTopRight(find.byKey(const ValueKey('work_due_pick'))).dx,
+      ),
     );
     final urgency = t.widget<Text>(find.text('3 días restantes'));
     expect(urgency.style?.color, GenColors.light.warningText);
