@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   rename: vi.fn(),
   fileShareFindMany: vi.fn(),
   fileShareUpdate: vi.fn(),
+  attachmentFindMany: vi.fn(),
 }));
 
 vi.mock("@/server/auth", () => ({
@@ -33,6 +34,7 @@ vi.mock("@/server/user-context", () => ({
 vi.mock("@/lib/db/client", () => ({
   prisma: {
     work: { findUnique: (...args: unknown[]) => mocks.workFindUnique(...args) },
+    attachment: { findMany: (...args: unknown[]) => mocks.attachmentFindMany(...args), update: vi.fn() },
     fileShare: {
       findMany: (...args: unknown[]) => mocks.fileShareFindMany(...args),
       update: (...args: unknown[]) => mocks.fileShareUpdate(...args),
@@ -93,6 +95,7 @@ beforeEach(() => {
   });
   mocks.getStorageProvider.mockResolvedValue({ upload: mocks.upload, rename: mocks.rename });
   mocks.fileShareFindMany.mockResolvedValue([]);
+  mocks.attachmentFindMany.mockResolvedValue([]);
   mocks.upload.mockImplementation(async (i: { folderPath: string; fileName: string }) => ({
     filePath: `${i.folderPath}/${i.fileName}`,
   }));

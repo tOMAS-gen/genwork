@@ -43,11 +43,18 @@ const mocks = vi.hoisted(() => ({
   shareScopeFolder: vi.fn(),
   fileShareFindMany: vi.fn(),
   fileShareUpdate: vi.fn(),
+  attachmentFindMany: vi.fn(),
+  attachmentUpdate: vi.fn(),
   listShallow: vi.fn(),
 }));
 
-vi.mock("@/lib/db/client", () => ({
-  prisma: {
+vi.mock("@/lib/db/client", () => {
+  const prisma = {
+    $transaction: (run: (tx: unknown) => unknown) => run(prisma),
+    attachment: {
+      findMany: (...args: unknown[]) => mocks.attachmentFindMany(...args),
+      update: (...args: unknown[]) => mocks.attachmentUpdate(...args),
+    },
     provisioningJob: {
       findFirst: (...args: unknown[]) => mocks.provisioningJobFindFirst(...args),
       update: (...args: unknown[]) => mocks.provisioningJobUpdate(...args),
@@ -67,8 +74,9 @@ vi.mock("@/lib/db/client", () => ({
       update: (...args: unknown[]) => mocks.workUpdate(...args),
       updateMany: (...args: unknown[]) => mocks.workUpdateMany(...args),
     },
-  },
-}));
+  };
+  return { prisma };
+});
 
 vi.mock("@/lib/storage/index", () => ({
   getStorageProvider: (...args: unknown[]) => mocks.getStorageProvider(...args),
@@ -128,6 +136,7 @@ beforeEach(() => {
   });
   mocks.provisioningJobUpdate.mockResolvedValue(undefined);
   mocks.fileShareFindMany.mockResolvedValue([]);
+  mocks.attachmentFindMany.mockResolvedValue([]);
 });
 
 describe("processPending — ADD_MEMBER/REMOVE_MEMBER vs. dependencia todavía no lista (R1)", () => {
@@ -438,7 +447,7 @@ describe("processPending — carpetas bajo GENWORK_<EMPRESA> y archivado con dat
     });
   });
 
-  it("MOVE/RENAME re-basa las rutas de los FileShare del proyecto", async () => {
+  it("MOVE/RENAME re-basa las rutas de los FileShare y adjuntos del proyecto", async () => {
     const from = "/GENWORK_GEN/VENTAS/INFORME_007";
     const to = "/GENWORK_GEN/VENTAS/REPORTE_007";
     queueSingleJob(
@@ -452,6 +461,7 @@ describe("processPending — carpetas bajo GENWORK_<EMPRESA> y archivado con dat
       { id: "s1", path: `${from}/a.pdf` },
       { id: "s2", path: `${from}/planos/b.pdf` },
     ]);
+    mocks.attachmentFindMany.mockResolvedValue([{ id: "a1", nextcloudPath: `${from}/foto.png` }]);
 
     await processPending();
 
@@ -459,6 +469,10 @@ describe("processPending — carpetas bajo GENWORK_<EMPRESA> y archivado con dat
     expect(mocks.fileShareUpdate).toHaveBeenCalledWith({
       where: { id: "s2" },
       data: { path: `${to}/planos/b.pdf` },
+    });
+    expect(mocks.attachmentUpdate).toHaveBeenCalledWith({
+      where: { id: "a1" },
+      data: { nextcloudPath: `${to}/foto.png` },
     });
   });
 

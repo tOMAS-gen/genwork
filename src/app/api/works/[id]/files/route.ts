@@ -10,7 +10,7 @@ import { assertSafeName, assertWorkAccess, canEnableWorkFolder, resolveWorkPath,
 import { StorageIdentityMissingError } from "@/lib/storage/identity";
 import { SNAPSHOT_FOLDER } from "@/lib/domain/archive/snapshot";
 import { emit } from "@/server/events";
-import { rebaseFileShares } from "@/lib/storage/fileShares";
+import { rebaseStoredPaths } from "@/lib/storage/fileShares";
 
 async function getWorkWithAccess(userId: string, id: string) {
   const ctx = await getUserContext(userId);
@@ -224,7 +224,7 @@ export const PATCH = withApi<{ params: Promise<{ id: string }> }>(async (req, { 
 
   try {
     const { path } = await storage.rename({ path: fullPath, newName });
-    await rebaseFileShares(id, fullPath, path);
+    await rebaseStoredPaths(id, fullPath, path);
     emit({ type: "work-changed", workId: id });
     return NextResponse.json({ path: toClientPath(work.nextcloudFolderPath, path) });
   } catch (err) {

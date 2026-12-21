@@ -50,7 +50,7 @@ vi.mock("@/lib/db/client", () => ({
   prisma: {
     work: { findUnique: (...args: unknown[]) => mocks.workFindUnique(...args) },
     fileShare: { findMany: mocks.shareFindMany, update: vi.fn(), create: vi.fn(async () => ({ id: "share-1", mode: "LINK" })) },
-    attachment: { create: mocks.attachmentCreate },
+    attachment: { create: mocks.attachmentCreate, findMany: vi.fn(async () => []), update: vi.fn() },
   },
 }));
 vi.mock("@/lib/storage", () => ({

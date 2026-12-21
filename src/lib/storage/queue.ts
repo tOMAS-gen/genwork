@@ -18,7 +18,7 @@ import type { WorkFolderScope } from "./provider";
 import { loadArchivableWork } from "@/lib/domain/archive/load";
 import { writeArchiveSnapshot } from "@/lib/domain/archive/snapshot";
 import { permissionAudit } from "./permissionAudit";
-import { rebaseFileShares } from "./fileShares";
+import { rebaseStoredPaths } from "./fileShares";
 import type { JobKind, Prisma } from "@prisma/client";
 
 const MAX_ATTEMPTS = 10;
@@ -95,6 +95,21 @@ async function removeEmptyProjectFolder(
   } catch {
     // La carpeta vacía queda: es solo prolijidad, no afecta al proyecto.
   }
+}
+
+/**
+ * Guarda la ruta nueva de un proyecto ya movido junto con las de sus adjuntos y
+ * accesos compartidos. Todo o nada: si falla, el reintento parte de la ruta vieja.
+ */
+async function saveWorkPath(workId: string, fromPath: string, toPath: string): Promise<void> {
+  await prisma.$transaction(
+    async (tx) => {
+      // updateMany: si el trabajo fue borrado entre el enqueue y el job, no falla
+      await tx.work.updateMany({ where: { id: workId }, data: { nextcloudFolderPath: toPath } });
+      await rebaseStoredPaths(workId, fromPath, toPath, tx);
+    },
+    { timeout: 20_000 },
+  );
 }
 
 /** Exportada para poder testear el caso de cliente externo (feature 059, FR-007). */
@@ -242,12 +257,7 @@ export async function runJob(payload: JobPayload): Promise<void> {
             : computeArchivePath(fromPath, archiving ? "archive" : "unarchive", storageRootName());
 
       if (fromPath !== toPath) await storage.moveFolder(fromPath, toPath);
-      // updateMany: si el trabajo fue borrado entre el enqueue y el job, no falla
-      await prisma.work.updateMany({
-        where: { id: payload.workId },
-        data: { nextcloudFolderPath: toPath },
-      });
-      await rebaseFileShares(payload.workId, fromPath, toPath);
+      await saveWorkPath(payload.workId, fromPath, toPath);
       // Archivado: `_archivados/{ámbito}` se comparte igual que el ámbito
       // original, y junto a los archivos quedan los datos del proyecto (JSON,
       // tareas.md, documentacion.html). Va después de actualizar la ruta: si
@@ -287,11 +297,7 @@ export async function runJob(payload: JobPayload): Promise<void> {
         archived: work.status === "ARCHIVED",
       });
       if (folderPath === fromPath) return;
-      await prisma.work.updateMany({
-        where: { id: payload.workId },
-        data: { nextcloudFolderPath: folderPath },
-      });
-      await rebaseFileShares(payload.workId, fromPath, folderPath);
+      await saveWorkPath(payload.workId, fromPath, folderPath);
       await removeEmptyProjectFolder(storage, fromPath, folderPath);
       return;
     }

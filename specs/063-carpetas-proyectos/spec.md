@@ -24,7 +24,7 @@
 - Crear, renombrar y borrar requiere operar el ámbito (miembro del grupo o dueño del personal). Un READER o CLIENT no puede.
 - Las plantillas no van en carpetas.
 - Borrar una carpeta **nunca** borra proyectos: quedan sin carpeta y en la nube vuelven a colgar directo del ámbito.
-- Renombrar una carpeta mueve en la nube las carpetas de sus proyectos. La carpeta de origen se borra si quedó vacía.
+- Renombrar una carpeta mueve en la nube las carpetas de sus proyectos. La carpeta de origen se borra si quedó vacía (en Drive va a la papelera).
 - Archivar replica la carpeta: `_archivados/<ÁMBITO>/<CARPETA>/<PROYECTO>`. Se comparte `_archivados/<ÁMBITO>`.
 - La subcarpeta solo existe con raíz por empresa (`GENWORK_ORG`). Las instalaciones con el formato viejo no cambian.
 - El nombre es un segmento de ruta: pasa las mismas reglas que un nombre de archivo (sin `/`, `\`, `..` ni caracteres de control), no puede ser `_archivados` ni terminar como el código de un proyecto (`_007`).

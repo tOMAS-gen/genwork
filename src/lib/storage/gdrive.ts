@@ -269,7 +269,19 @@ export class GoogleDriveProvider implements StorageProvider {
     return info.parents?.[0] ?? null;
   }
 
-  /** Mueve la carpeta de un proyecto y borra la carpeta de proyectos que haya quedado vacía. */
+  /**
+   * Manda una carpeta a la papelera. El listado de Drive puede tardar en reflejar
+   * un cambio reciente y `deleteFolder` borra para siempre: así, si la carpeta no
+   * estaba vacía de verdad, su contenido se puede recuperar.
+   */
+  private async trashFolder(folderId: string): Promise<void> {
+    await this.api("PATCH", `/files/${encodeURIComponent(folderId)}`, {
+      body: { trashed: true },
+      query: { fields: "id" },
+    });
+  }
+
+  /** Mueve la carpeta de un proyecto y manda a la papelera la de proyectos que haya quedado vacía. */
   private async relocateWorkFolder(folderId: string, target: string): Promise<void> {
     const previous = this.rootName() != null ? await this.parentOf(folderId) : null;
     await this.moveFolder(folderId, target);
@@ -284,7 +296,7 @@ export class GoogleDriveProvider implements StorageProvider {
       const archive = await this.findFolder(ARCHIVE_FOLDER, root);
       const underScope = base === archive || (base === root && scopeId !== archive);
       if (!underScope) return;
-      if ((await this.listShallow(previous)).length === 0) await this.deleteFolder(previous);
+      if ((await this.listShallow(previous)).length === 0) await this.trashFolder(previous);
     } catch {
       // La carpeta vacía queda: es solo prolijidad, no afecta al proyecto.
     }

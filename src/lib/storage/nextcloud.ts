@@ -22,7 +22,7 @@ import type {
   StorageProvider,
   WorkFolderScope,
 } from "./provider";
-import { ARCHIVE_FOLDER, folderSegment, sanitizeSegment } from "./paths";
+import { ARCHIVE_FOLDER, folderSegment, parseFolderCode, sanitizeSegment } from "./paths";
 import { storageRootName } from "./root";
 import { isSafeProviderPath } from "./safeInput";
 import { nextcloudPublicUrl } from "./nextcloud-url";
@@ -385,6 +385,34 @@ export class NextcloudProvider implements StorageProvider {
     return container;
   }
 
+  /**
+   * Busca bajo la raíz de la empresa la carpeta de un proyecto por su código
+   * (`_007`, único en la instalación), en cualquier ámbito o carpeta de
+   * proyectos, archivado o no. `null` si no está o si hay más de una candidata.
+   */
+  private async findWorkFolder(name: string): Promise<string | null> {
+    const root = storageRootName();
+    const code = parseFolderCode(name);
+    if (!root || code === null) return null;
+    const dirs = async (path: string) => (await this.listShallow(path)).filter((f) => f.isDirectory);
+    const matches: string[] = [];
+    for (const base of [`/${root}`, `/${root}/${ARCHIVE_FOLDER}`]) {
+      for (const scope of await dirs(base)) {
+        if (scope.name === ARCHIVE_FOLDER) continue;
+        for (const child of await dirs(`${base}/${scope.name}`)) {
+          const path = `${base}/${scope.name}/${child.name}`;
+          const childCode = parseFolderCode(child.name);
+          if (childCode === code) matches.push(path);
+          if (childCode !== null) continue;
+          for (const work of await dirs(path)) {
+            if (parseFolderCode(work.name) === code) matches.push(`${path}/${work.name}`);
+          }
+        }
+      }
+    }
+    return matches.length === 1 ? matches[0] : null;
+  }
+
   async createWorkFolder(input: {
     scope: WorkFolderScope;
     workName: string;
@@ -408,11 +436,21 @@ export class NextcloudProvider implements StorageProvider {
       input.projectFolderName,
       input.archived,
     );
-    if (input.folderPath === `${container}/${name}`) return { folderPath: input.folderPath };
-    // Reintento tras un move que ya se hizo pero no llegó a guardarse la ruta.
-    if (!(await this.dav.exists(input.folderPath))) return { folderPath: `${container}/${name}` };
-    const folderPath = await this.freePath(`${container}/${name}`);
-    await this.dav.moveFile(input.folderPath, folderPath);
+    const target = `${container}/${name}`;
+    let source = input.folderPath;
+    if (!(await this.dav.exists(source))) {
+      // Reintento tras un move que ya se hizo pero no llegó a guardarse la ruta.
+      if (source !== target && (await this.dav.exists(target))) return { folderPath: target };
+      // El destino cambió antes del reintento: la carpeta quedó en el anterior.
+      const found = await this.findWorkFolder(name);
+      if (!found && source === target) return { folderPath: source };
+      // Guardar una ruta inexistente escondería los archivos: el job falla y queda a la vista.
+      if (!found) throw new Error(`No se encontró la carpeta del proyecto en "${source}"`);
+      source = found;
+    }
+    if (source === target) return { folderPath: target };
+    const folderPath = await this.freePath(target);
+    await this.dav.moveFile(source, folderPath, { overwrite: false });
     return { folderPath };
   }
 
@@ -584,10 +622,18 @@ export class NextcloudProvider implements StorageProvider {
   }
 
   async moveFolder(from: string, to: string): Promise<void> {
-    if (!(await this.dav.exists(from))) return;
+    let source: string | null = from;
+    if (!(await this.dav.exists(from))) {
+      // Ya movida (reintento): no-op. Si tampoco está en el destino, un move
+      // anterior que no llegó a guardarse la dejó en otra ruta.
+      if (await this.dav.exists(to)) return;
+      source = await this.findWorkFolder(from.substring(from.lastIndexOf("/") + 1));
+      if (!source) return;
+    }
     const toParent = to.substring(0, to.lastIndexOf("/"));
     await this.ensureDir(toParent);
-    await this.dav.moveFile(from, to);
+    // Sin sobrescribir: por defecto WebDAV borraría lo que ya hay en el destino.
+    await this.dav.moveFile(source, to, { overwrite: false });
   }
 
   async deleteFolder(folderPath: string): Promise<void> {

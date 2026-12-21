@@ -709,7 +709,7 @@ describe("GoogleDriveProvider — carpetas de proyectos (feature 063)", () => {
   });
 
   /** Drive en memoria: carpetas por id con nombre y padre. */
-  function fakeDrive(folders: Record<string, { name: string; parent: string }>) {
+  function fakeDrive(folders: Record<string, { name: string; parent: string; trashed?: boolean }>) {
     let created = 0;
     const json = (body: unknown) => jsonResponse(body);
     vi.stubGlobal(
@@ -724,7 +724,7 @@ describe("GoogleDriveProvider — carpetas de proyectos (feature 063)", () => {
           const name = /name = '([^']+)'/.exec(q)?.[1];
           return json({
             files: Object.entries(folders)
-              .filter(([, f]) => f.parent === parent && (!name || f.name === name))
+              .filter(([, f]) => !f.trashed && f.parent === parent && (!name || f.name === name))
               .map(([folderId, f]) => ({ id: folderId, name: f.name })),
           });
         }
@@ -734,7 +734,11 @@ describe("GoogleDriveProvider — carpetas de proyectos (feature 063)", () => {
           folders[folderId] = { name: body.name, parent: body.parents[0] };
           return json({ id: folderId });
         }
-        if (init.method === "PATCH") folders[id].parent = u.searchParams.get("addParents")!;
+        if (init.method === "PATCH") {
+          const parent = u.searchParams.get("addParents");
+          if (parent) folders[id].parent = parent;
+          if (init.body) Object.assign(folders[id], JSON.parse(init.body as string));
+        }
         if (init.method === "DELETE") delete folders[id];
         return json({ id });
       }),
@@ -750,7 +754,7 @@ describe("GoogleDriveProvider — carpetas de proyectos (feature 063)", () => {
   });
   const scope = { groupName: "Ventas", storageGroupId: "group" };
 
-  it("cambiar de carpeta mueve por ID y borra la carpeta de proyectos que quedó vacía", async () => {
+  it("cambiar de carpeta mueve por ID y manda a la papelera la carpeta de proyectos que quedó vacía", async () => {
     const folders = fakeDrive(initial());
 
     await new GoogleDriveProvider(cfg).moveWorkFolderToScope({
@@ -761,7 +765,8 @@ describe("GoogleDriveProvider — carpetas de proyectos (feature 063)", () => {
 
     expect(folders.work.parent).toBe("new-1");
     expect(folders["new-1"]).toEqual({ name: "BETA", parent: "group" });
-    expect(folders).not.toHaveProperty("acme");
+    // A la papelera, no borrada: su contenido se podría recuperar.
+    expect(folders.acme).toMatchObject({ trashed: true });
   });
 
   it("sacar de la carpeta nunca borra la carpeta del ámbito", async () => {
@@ -773,7 +778,7 @@ describe("GoogleDriveProvider — carpetas de proyectos (feature 063)", () => {
       projectFolderName: null,
     });
 
-    expect(folders).toHaveProperty("group");
+    expect(folders.group).toEqual({ name: "VENTAS", parent: "root" });
   });
 
   it("tampoco borra la carpeta vacía de un ámbito dentro de _archivados", async () => {
@@ -790,6 +795,6 @@ describe("GoogleDriveProvider — carpetas de proyectos (feature 063)", () => {
       archived: true,
     });
 
-    expect(folders).toHaveProperty("archivedGroup");
+    expect(folders.archivedGroup).toEqual({ name: "VENTAS", parent: "archive" });
   });
 });

@@ -1,23 +1,37 @@
 /**
- * `FileShare.path` guarda la ruta absoluta del proveedor. Cuando un elemento
- * cambia de ruta (se renombra o archiva el proyecto, o se renombra un archivo
- * desde el visor), el share en Nextcloud lo sigue por file id pero la fila en
- * la base quedaría apuntando a la ruta vieja y el acceso dejaría de listarse.
- * Esto re-basa las rutas de los shares del elemento y de todo lo que contiene.
+ * `FileShare.path` y `Attachment.nextcloudPath` guardan la ruta absoluta del
+ * proveedor. Cuando un elemento cambia de ruta (el proyecto se renombra, se
+ * archiva o cambia de carpeta o de ámbito, o se renombra un archivo desde el
+ * visor) esas filas quedarían apuntando a la ruta vieja: el acceso compartido
+ * dejaría de listarse y el adjunto no se podría descargar. Esto re-basa las
+ * rutas del elemento y de todo lo que contiene.
  */
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 
-export async function rebaseFileShares(workId: string, fromPath: string, toPath: string): Promise<void> {
+export async function rebaseStoredPaths(
+  workId: string,
+  fromPath: string,
+  toPath: string,
+  db: typeof prisma | Prisma.TransactionClient = prisma,
+): Promise<void> {
   if (fromPath === toPath) return;
-  const shares = await prisma.fileShare.findMany({
+  const moved = (path: string) => toPath + path.slice(fromPath.length);
+
+  const shares = await db.fileShare.findMany({
     where: { workId, OR: [{ path: fromPath }, { path: { startsWith: `${fromPath}/` } }] },
     select: { id: true, path: true },
   });
   for (const share of shares) {
-    await prisma.fileShare.update({
-      where: { id: share.id },
-      data: { path: toPath + share.path.slice(fromPath.length) },
-    });
+    await db.fileShare.update({ where: { id: share.id }, data: { path: moved(share.path) } });
+  }
+
+  const attachments = await db.attachment.findMany({
+    where: { workId, OR: [{ nextcloudPath: fromPath }, { nextcloudPath: { startsWith: `${fromPath}/` } }] },
+    select: { id: true, nextcloudPath: true },
+  });
+  for (const a of attachments) {
+    await db.attachment.update({ where: { id: a.id }, data: { nextcloudPath: moved(a.nextcloudPath) } });
   }
 }
