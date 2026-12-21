@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/client";
 import { accessSector, type Access, type UserContext } from "@/lib/domain/permissions";
+import { notFound } from "@/server/api";
 import { isContainerTask, isTaskUnfinished } from "@/lib/domain/tasks/unfinishedCount";
 import { NOT_TEMPLATE_WORK } from "@/server/workFilters";
 
@@ -116,6 +117,28 @@ export type VisibleSector = Awaited<ReturnType<typeof findSectors>>[number] & {
 
 function findSectors() {
   return prisma.sector.findMany({ include: sectorInclude, orderBy: { name: "asc" } });
+}
+
+/** ¿Existe el sector y `ctx` puede al menos verlo? */
+export async function canReadSector(ctx: UserContext, sectorId: string): Promise<boolean> {
+  const sector = await prisma.sector.findUnique({
+    where: { id: sectorId },
+    include: { group: { select: { publicRead: true } } },
+  });
+  if (!sector) return false;
+  return (
+    accessSector(ctx, {
+      id: sector.id,
+      groupId: sector.groupId,
+      ownerId: sector.ownerId,
+      groupPublicRead: sector.group?.publicRead ?? false,
+    }) !== "none"
+  );
+}
+
+/** 404 tanto si no existe como si no se ve (no filtra la existencia). */
+export async function requireReadableSector(ctx: UserContext, sectorId: string): Promise<void> {
+  if (!(await canReadSector(ctx, sectorId))) throw notFound("Sector no encontrado");
 }
 
 /**

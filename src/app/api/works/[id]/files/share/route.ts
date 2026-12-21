@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type { ShareMode } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { canReadSector } from "@/server/sectors";
+import { getUserContext } from "@/server/user-context";
 import { ApiError, badRequest, withApi } from "@/server/api";
 import { requireInternal } from "@/server/guards";
 import { assertWorkAccess, confineWorkPath, resolveWorkPath, toClientPath } from "@/lib/storage/access-check";
@@ -217,8 +219,7 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { p
   // si el proveedor activo no soporta un share "interno" sin destinatario
   // puntual, el catch de abajo lo traduce a 503 STORAGE_UNAVAILABLE.
   if (mode === "INTERNAL" && targetSectorId) {
-    const sector = await prisma.sector.findUnique({ where: { id: targetSectorId } });
-    if (!sector) {
+    if (!(await canReadSector(await getUserContext(session.user.id), targetSectorId))) {
       throw new ApiError(400, "INVALID_SHARE", "El sector destinatario no existe");
     }
   }

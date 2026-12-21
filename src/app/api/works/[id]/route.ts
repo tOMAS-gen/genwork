@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
-import { ApiError, conflict, withApi } from "@/server/api";
+import { ApiError, conflict, notFound, withApi } from "@/server/api";
 import { requireInternal, requireWriter } from "@/server/guards";
 import { getWorkWithAccess } from "@/server/works";
 import { canChangeWorkScope } from "@/server/workScope";
@@ -139,6 +139,20 @@ export const PATCH = withApi<{ params: Promise<{ id: string }> }>(async (req, { 
         "Este proyecto tiene objetivos: guardá cada objetivo como plantilla desde su menú",
       );
     }
+  }
+
+  if (body.stageId && body.stageId !== work.stageId) {
+    const stage = await prisma.projectStage.findUnique({
+      where: { id: body.stageId },
+      select: { groupId: true, ownerId: true },
+    });
+    // La etapa tiene que ser del ámbito del proyecto: su nombre se muestra acá.
+    const fits =
+      stage &&
+      (work.groupId
+        ? stage.groupId === work.groupId
+        : stage.groupId === null && (stage.ownerId === work.ownerId || stage.ownerId === session.user.id));
+    if (!fits) throw notFound("Etapa no encontrada");
   }
 
   const updated = await prisma.work.update({

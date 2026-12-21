@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
-import { notFound, withApi } from "@/server/api";
+import { withApi } from "@/server/api";
 import { requireWriter } from "@/server/guards";
+import { requireWorkAccess } from "@/server/works";
+import { requireReadableSector } from "@/server/sectors";
 import { getUserContext } from "@/server/user-context";
 import { canAddress } from "@/lib/domain/permissions";
 import { canonical, toTagForm } from "@/lib/domain/tags/matching";
@@ -29,15 +31,13 @@ export const GET = withApi(async (req) => {
   // Ámbito del contexto donde se escribe
   let scopeWhere: { groupId: string } | { ownerId: string };
   if (contextWorkId) {
-    const work = await prisma.work.findUnique({ where: { id: contextWorkId } });
-    if (!work) throw notFound();
+    const { work } = await requireWorkAccess(ctx, contextWorkId, "read");
     scopeWhere = work.groupId ? { groupId: work.groupId } : { ownerId: work.ownerId ?? ctx.id };
   } else if (contextSectorId) {
     // El sector es catálogo global (feature 044): ya no tiene groupId/ownerId propio,
-    // así que no aporta ámbito de grupo. Solo validamos que exista y caemos al ámbito
+    // así que no aporta ámbito de grupo. Solo validamos el acceso y caemos al ámbito
     // personal del usuario (mismo criterio que "sin contexto").
-    const sector = await prisma.sector.findUnique({ where: { id: contextSectorId } });
-    if (!sector) throw notFound();
+    await requireReadableSector(ctx, contextSectorId);
     scopeWhere = { ownerId: ctx.id };
   } else {
     scopeWhere = { ownerId: ctx.id };

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/client";
 import { withApi } from "@/server/api";
 import { requireInternal } from "@/server/guards";
 import { resolveReminderLink } from "@/lib/reminders/link";
+import { getUserContext } from "@/server/user-context";
 
 /**
  * GET /api/reminders/deliveries — "lo que vence hoy" del usuario (FR-015).
@@ -24,9 +25,10 @@ export const GET = withApi(async () => {
     take: 100,
   });
 
+  const viewer = await getUserContext(session.user.id);
   const items = await Promise.all(
     deliveries.map(async (d) => {
-      const link = await resolveReminderLink(d.reminder.linkType, d.reminder.linkId);
+      const link = await resolveReminderLink(d.reminder.linkType, d.reminder.linkId, viewer);
       return {
         id: d.id,
         reminderId: d.reminderId,

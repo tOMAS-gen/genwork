@@ -21,6 +21,7 @@ import {
   accessSector,
   canAddress,
   canToggle,
+  taskAccess,
   type Scope,
   type SectorRef,
   type TaskRef,
@@ -218,7 +219,9 @@ function scopeWithPublic(entity: {
  * del MCP) pueda armar el TaskRef sin cargar el objetivo.
  */
 export async function toTaskRef(
-  task: Pick<TaskWithLinks, "workId" | "sectorId" | "links">,
+  task: Pick<TaskWithLinks, "workId" | "sectorId"> & {
+    links: Pick<TaskWithLinks["links"][number], "type" | "targetType" | "sectorId" | "userId">[];
+  },
 ): Promise<TaskRef> {
   const work = task.workId
     ? await prisma.work.findUnique({ where: { id: task.workId }, include: { group: true } })
@@ -559,8 +562,12 @@ export async function setTaskParent(
   if (nextParentId) {
     if (nextParentId === task.id) throw badRequest("Una tarea no puede colgar de sí misma");
 
-    const parent = await prisma.task.findUnique({ where: { id: nextParentId } });
+    const parent = await prisma.task.findUnique({ where: { id: nextParentId }, include: { links: true } });
     if (!parent) throw notFound("Tarea padre no encontrada");
+    // El padre también cambia (espejo de estado): hay que verlo y operarlo.
+    const parentRef = await toTaskRef(parent);
+    if (taskAccess(ctx, parentRef) === "none") throw notFound("Tarea padre no encontrada");
+    if (!canToggle(ctx, parentRef)) throw forbidden();
 
     // Un solo nivel de anidado: el destino no puede ser a su vez una subtarea.
     if (parent.parentId) throw badRequest("Una subtarea no puede tener subtareas");
