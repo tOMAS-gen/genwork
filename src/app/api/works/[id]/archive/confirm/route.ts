@@ -5,6 +5,7 @@ import { requireWriter } from "@/server/guards";
 import { getUserContext } from "@/server/user-context";
 import { access } from "@/lib/domain/permissions";
 import { emit } from "@/server/events";
+import { toPublicWork } from "@/lib/http/publicWork";
 
 /**
  * Confirmación del export (FR-031): recién acá el trabajo pasa a ARCHIVED y sale
@@ -43,5 +44,5 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (_req, { 
   ]);
 
   emit({ type: "work-changed", workId: id });
-  return NextResponse.json(updated);
+  return NextResponse.json(toPublicWork(updated));
 });

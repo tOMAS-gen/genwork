@@ -7,6 +7,7 @@ import { requireWriter } from "@/server/guards";
 import { getUserContext } from "@/server/user-context";
 import { access } from "@/lib/domain/permissions";
 import { createWork } from "@/server/works";
+import { toPublicWork } from "@/lib/http/publicWork";
 import { objectiveDescriptionSchema, objectiveTitleSchema } from "@/lib/domain/objectives/validation";
 import { countsTowardPending, isContainerTask } from "@/lib/domain/tasks/unfinishedCount";
 import { ACTIVE_TEMPLATE_WORK, NOT_TEMPLATE_WORK } from "@/server/workFilters";
@@ -18,17 +19,26 @@ export const GET = withApi(async (req) => {
   const status = url.searchParams.get("status") === "ARCHIVED" ? "ARCHIVED" : "ACTIVE";
   const filter = url.searchParams.get("filter");
   const groupId = z.string().uuid().optional().parse(url.searchParams.get("groupId") ?? undefined);
+  // Feature 063: `?projectFolderId=<id>` o `none` (proyectos sin carpeta).
+  const projectFolderId = z
+    .union([z.literal("none"), z.string().uuid()])
+    .optional()
+    .parse(url.searchParams.get("projectFolderId") ?? undefined);
+  const folderWhere: Prisma.WorkWhereInput = projectFolderId
+    ? { projectFolderId: projectFolderId === "none" ? null : projectFolderId }
+    : {};
 
   const where: Prisma.WorkWhereInput =
     filter === "templates"
       ? { ...ACTIVE_TEMPLATE_WORK, ...(groupId ? { groupId } : {}) }
-      : { ...NOT_TEMPLATE_WORK, status, ...(groupId ? { groupId } : {}) };
+      : { ...NOT_TEMPLATE_WORK, status, ...(groupId ? { groupId } : {}), ...folderWhere };
 
   const works = await prisma.work.findMany({
     where,
     include: {
       group: { select: { id: true, name: true, publicRead: true } },
       stage: { select: { id: true, name: true, color: true } },
+      projectFolder: { select: { name: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -108,14 +118,15 @@ export const GET = withApi(async (req) => {
     labelsByWorkId.set(l.workId, list);
   }
 
-  const result = visible.map((w) => {
+  const result = visible.map(({ projectFolder, ...w }) => {
     const done = doneByWorkId.get(w.id) ?? 0;
     const total = totalByWorkId.get(w.id) ?? 0;
     return {
-      ...w,
+      ...toPublicWork(w),
       // 054-T002: grupo explícito en el payload (null en proyectos personales)
       groupId: w.groupId,
       groupName: w.group?.name ?? null,
+      projectFolderName: projectFolder?.name ?? null,
       taskCounts: { done, total },
       // feature 054: pendingCount = tareas cuyo status NO es FINAL. Se deriva de
       // total - done porque `taskCounts.total` cubre todas las tareas del work
@@ -141,6 +152,8 @@ const createSchema = z.object({
   /** objetivos: título del objetivo insertado; por defecto, el nombre de la plantilla. */
   objectiveTitle: objectiveTitleSchema.optional(),
   isTemplate: z.boolean().optional(),
+  /** Feature 063: carpeta de proyectos del mismo ámbito. */
+  projectFolderId: z.string().uuid().nullable().optional(),
 });
 
 /**
@@ -153,9 +166,8 @@ const createSchema = z.object({
 export const POST = withApi(async (req) => {
   const session = await requireWriter();
   const ctx = await getUserContext(session.user.id);
-  const { name, description, groupId, cloneFromId, objectiveTitle, isTemplate } = createSchema.parse(
-    await req.json(),
-  );
+  const { name, description, groupId, cloneFromId, objectiveTitle, isTemplate, projectFolderId } =
+    createSchema.parse(await req.json());
 
   const { work } = await createWork(ctx, {
     name,
@@ -164,10 +176,11 @@ export const POST = withApi(async (req) => {
     isTemplate,
     templateId: cloneFromId,
     objectiveTitle,
+    projectFolderId,
   });
 
   // Código de referencia (feature 035): la carpeta del proyecto en el
   // almacenamiento se nombra con GRUPO-SEQ-PROYECTO para que coincida con el
   // código visible en la plataforma y sea ubicable en el Drive/Nextcloud.
-  return NextResponse.json(work, { status: 201 });
+  return NextResponse.json(toPublicWork(work), { status: 201 });
 });

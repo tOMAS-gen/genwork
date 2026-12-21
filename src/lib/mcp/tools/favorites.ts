@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { conflict, notFound } from "@/server/api";
+import { requireWorkAccess } from "@/server/works";
 import type { McpAuth } from "@/server/mcp-auth";
 import { toolSuccess, toToolErrorResult } from "@/lib/mcp/errors";
 import { logMcpActivity } from "@/lib/mcp/activity";
@@ -16,8 +17,7 @@ export function registerFavoriteTools(server: McpServer, ctx: McpAuth): void {
     },
     async ({ workId }) => {
       try {
-        const work = await prisma.work.findUnique({ where: { id: workId } });
-        if (!work) throw notFound("El proyecto no existe");
+        const { work } = await requireWorkAccess(ctx.userContext, workId, "read");
 
         const existing = await prisma.userFavorite.findUnique({
           where: { userId_workId: { userId: ctx.userId, workId } },

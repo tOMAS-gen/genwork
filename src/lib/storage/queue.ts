@@ -6,12 +6,19 @@
 
 import { prisma } from "@/lib/db/client";
 import { getStorageProvider } from "./index";
-import { ARCHIVE_FOLDER, formatFolderName } from "./paths";
+import {
+  ARCHIVE_FOLDER,
+  archiveScopePath,
+  computeArchivePath,
+  formatFolderName,
+  projectFolderContainerPath,
+} from "./paths";
+import { storageRootName } from "./root";
 import type { WorkFolderScope } from "./provider";
 import { loadArchivableWork } from "@/lib/domain/archive/load";
 import { writeArchiveSnapshot } from "@/lib/domain/archive/snapshot";
 import { permissionAudit } from "./permissionAudit";
-import { rebaseFileShares } from "./fileShares";
+import { rebaseStoredPaths } from "./fileShares";
 import type { JobKind, Prisma } from "@prisma/client";
 
 const MAX_ATTEMPTS = 10;
@@ -42,7 +49,10 @@ export type JobPayload =
       direction?: "archive" | "unarchive";
     }
   | { kind: "RENAME_WORK_FOLDER"; workId: string; fromPath: string; toPath: string }
-  /** El proyecto cambió de grupo (o pasó a/desde personal): su carpeta va al ámbito actual. */
+  /**
+   * El proyecto cambió de grupo (o pasó a/desde personal) o de carpeta de
+   * proyectos: su carpeta va adonde le corresponde según su estado actual.
+   */
   | { kind: "RESCOPE_WORK_FOLDER"; workId: string }
   | { kind: "AUDIT_GROUP_PERMISSIONS"; groupId: string };
 
@@ -65,6 +75,42 @@ class StorageUnavailableError extends Error {}
  * (research.md R1). Distinto de un error genérico, que sí cuenta como intento.
  */
 class DependencyNotReadyError extends Error {}
+
+/**
+ * Feature 063: al sacar un proyecto de una carpeta de proyectos (cambio de
+ * carpeta, renombre o borrado de la carpeta, archivado), la carpeta de origen
+ * se borra si quedó vacía. Si tiene cualquier contenido (otro proyecto o algo
+ * subido a mano) no se toca. Best-effort: un fallo no reintenta el movimiento.
+ */
+async function removeEmptyProjectFolder(
+  storage: NonNullable<Awaited<ReturnType<typeof getStorageProvider>>>,
+  fromPath: string,
+  toPath: string,
+): Promise<void> {
+  const container = projectFolderContainerPath(fromPath, storageRootName());
+  if (!container || toPath.startsWith(`${container}/`)) return;
+  try {
+    const remaining = await storage.listShallow(container);
+    if (remaining.length === 0) await storage.deleteFolder(container);
+  } catch {
+    // La carpeta vacía queda: es solo prolijidad, no afecta al proyecto.
+  }
+}
+
+/**
+ * Guarda la ruta nueva de un proyecto ya movido junto con las de sus adjuntos y
+ * accesos compartidos. Todo o nada: si falla, el reintento parte de la ruta vieja.
+ */
+async function saveWorkPath(workId: string, fromPath: string, toPath: string): Promise<void> {
+  await prisma.$transaction(
+    async (tx) => {
+      // updateMany: si el trabajo fue borrado entre el enqueue y el job, no falla
+      await tx.work.updateMany({ where: { id: workId }, data: { nextcloudFolderPath: toPath } });
+      await rebaseStoredPaths(workId, fromPath, toPath, tx);
+    },
+    { timeout: 20_000 },
+  );
+}
 
 /** Exportada para poder testear el caso de cliente externo (feature 059, FR-007). */
 export async function runJob(payload: JobPayload): Promise<void> {
@@ -116,7 +162,10 @@ export async function runJob(payload: JobPayload): Promise<void> {
     }
     case "CREATE_WORK_FOLDER": {
       // Trabajo borrado antes de correr el job: no hay carpeta que crear
-      const work = await prisma.work.findUnique({ where: { id: payload.workId } });
+      const work = await prisma.work.findUnique({
+        where: { id: payload.workId },
+        include: { projectFolder: { select: { name: true } } },
+      });
       if (!work) return;
       // Defensa ante jobs viejos encolados antes del flujo de carpetas bajo
       // demanda (research.md D10): sin habilitación explícita, no se crea
@@ -128,6 +177,7 @@ export async function runJob(payload: JobPayload): Promise<void> {
       const { folderPath } = await storage.createWorkFolder({
         scope: await workFolderScope(work.groupId, work.ownerId),
         workName: folderName,
+        projectFolderName: work.projectFolder?.name ?? null,
       });
       await prisma.work.update({
         where: { id: payload.workId },
@@ -151,6 +201,7 @@ export async function runJob(payload: JobPayload): Promise<void> {
         where: { id: payload.workId },
         select: {
           nextcloudFolderPath: true,
+          projectFolder: { select: { name: true } },
           group: { select: { name: true, nextcloudGroupId: true } },
           owner: { select: { email: true, nextcloudUserId: true } },
         },
@@ -180,6 +231,7 @@ export async function runJob(payload: JobPayload): Promise<void> {
           folderPath: folderId,
           direction: archiving ? "archive" : "unarchive",
           scope,
+          projectFolderName: work.projectFolder?.name ?? null,
         });
         if (archiving) {
           const archived = await loadArchivableWork(payload.workId);
@@ -188,32 +240,52 @@ export async function runJob(payload: JobPayload): Promise<void> {
         return;
       }
 
-      await storage.moveFolder(payload.fromPath, payload.toPath);
-      // updateMany: si el trabajo fue borrado entre el enqueue y el job, no falla
-      await prisma.work.updateMany({
-        where: { id: payload.workId },
-        data: { nextcloudFolderPath: payload.toPath },
-      });
-      await rebaseFileShares(payload.workId, payload.fromPath, payload.toPath);
+      // La ruta pudo cambiar desde que se encoló (otro job la movió antes, p. ej.
+      // de carpeta de proyectos): se parte de la actual, no de la del payload.
+      const fromPath = work.nextcloudFolderPath;
+      // Reintento (o job posterior) que ya dejó la carpeta donde este la quería:
+      // no se recalcula, o en el formato viejo se anidaría `_archivados` dos veces.
+      const settled =
+        fromPath === payload.toPath || (archiving && fromPath.split("/").includes(ARCHIVE_FOLDER));
+      const toPath =
+        fromPath === payload.fromPath
+          ? payload.toPath
+          : settled
+            ? fromPath
+            : payload.kind === "RENAME_WORK_FOLDER"
+            ? `${fromPath.substring(0, fromPath.lastIndexOf("/"))}/${payload.toPath.split("/").pop()}`
+            : computeArchivePath(fromPath, archiving ? "archive" : "unarchive", storageRootName());
+
+      if (fromPath !== toPath) await storage.moveFolder(fromPath, toPath);
+      await saveWorkPath(payload.workId, fromPath, toPath);
       // Archivado: `_archivados/{ámbito}` se comparte igual que el ámbito
       // original, y junto a los archivos quedan los datos del proyecto (JSON,
       // tareas.md, documentacion.html). Va después de actualizar la ruta: si
       // falla, el reintento encuentra la carpeta ya movida (moveFolder es no-op)
       // y repite ambos pasos, que son idempotentes.
-      if (archiving && payload.toPath.includes(`/${ARCHIVE_FOLDER}/`)) {
+      if (archiving && toPath.includes(`/${ARCHIVE_FOLDER}/`)) {
         if (scope && storage.shareScopeFolder) {
-          const scopePath = payload.toPath.substring(0, payload.toPath.lastIndexOf("/"));
+          // Feature 063: se comparte `_archivados/{ámbito}` aunque el proyecto
+          // esté dentro de una carpeta de proyectos (la hereda por debajo).
+          const scopePath = archiveScopePath(toPath, storageRootName());
           await storage.shareScopeFolder({ path: scopePath, scope });
         }
         const archived = await loadArchivableWork(payload.workId);
-        await writeArchiveSnapshot(storage, archived, payload.toPath);
+        await writeArchiveSnapshot(storage, archived, toPath);
       }
+      await removeEmptyProjectFolder(storage, fromPath, toPath);
       return;
     }
     case "RESCOPE_WORK_FOLDER": {
       const work = await prisma.work.findUnique({
         where: { id: payload.workId },
-        select: { groupId: true, ownerId: true, nextcloudFolderPath: true },
+        select: {
+          groupId: true,
+          ownerId: true,
+          status: true,
+          nextcloudFolderPath: true,
+          projectFolder: { select: { name: true } },
+        },
       });
       if (!work?.nextcloudFolderPath) return;
       if (!storage.moveWorkFolderToScope) throw new Error("El proveedor no permite mover carpetas de ámbito");
@@ -221,13 +293,12 @@ export async function runJob(payload: JobPayload): Promise<void> {
       const { folderPath } = await storage.moveWorkFolderToScope({
         folderPath: fromPath,
         scope: await workFolderScope(work.groupId, work.ownerId),
+        projectFolderName: work.projectFolder?.name ?? null,
+        archived: work.status === "ARCHIVED",
       });
       if (folderPath === fromPath) return;
-      await prisma.work.updateMany({
-        where: { id: payload.workId },
-        data: { nextcloudFolderPath: folderPath },
-      });
-      await rebaseFileShares(payload.workId, fromPath, folderPath);
+      await saveWorkPath(payload.workId, fromPath, folderPath);
+      await removeEmptyProjectFolder(storage, fromPath, folderPath);
       return;
     }
     case "AUDIT_GROUP_PERMISSIONS": {

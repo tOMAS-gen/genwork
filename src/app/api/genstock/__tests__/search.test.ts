@@ -130,3 +130,25 @@ describe("/api/genstock/search", () => {
     expect(JSON.stringify(body)).toContain("GENSTOCK_INCOMPATIBLE");
   });
 });
+
+describe("/api/genstock/search/[id]", () => {
+  async function detail(id: string) {
+    const { GET } = await import("@/app/api/genstock/search/[id]/route");
+    return GET(new Request("http://localhost/api/genstock/search/x"), { params: Promise.resolve({ id }) });
+  }
+
+  it("con un id que no es UUID responde 400 sin consultar Genstock", async () => {
+    for (const id of ["cemento", "../context", "context?x=1"]) {
+      expect((await detail(id)).status).toBe(400);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("con un UUID consulta ese producto", async () => {
+    const id = "3f2b8c1e-5d4a-4b6f-9a7c-1e2d3c4b5a69";
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(item(id, true))));
+
+    expect((await detail(id)).status).toBe(200);
+    expect(fetchMock.mock.calls[0][0]).toBe(`http://genstock/search/${id}`);
+  });
+});

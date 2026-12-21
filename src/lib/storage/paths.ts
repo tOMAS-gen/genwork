@@ -78,4 +78,44 @@ export function computeRenamePath(currentPath: string, folderSeq: number, newNam
   return parts.join("/");
 }
 
+/**
+ * Partes de una ruta bajo la raíz de la empresa:
+ * `/{root}/[_archivados/]{ámbito}/[{carpeta}/]{proyecto}`. `null` si la ruta no
+ * sigue ese formato (instalaciones sin raíz por empresa o ids de Drive).
+ */
+function splitRootedPath(path: string, root: string | null | undefined) {
+  if (!root || !path.startsWith(`/${root}/`)) return null;
+  const rest = path.slice(root.length + 2).split("/");
+  const archived = rest[0] === ARCHIVE_FOLDER;
+  if (archived) rest.shift();
+  if (rest.length < 2 || rest.length > 3) return null;
+  return {
+    archived,
+    scope: rest[0],
+    folder: rest.length === 3 ? rest[1] : null,
+    project: rest[rest.length - 1],
+  };
+}
+
+/**
+ * Carpeta de proyectos que contiene la ruta de un proyecto (`/{root}/…/{carpeta}`),
+ * o `null` si el proyecto cuelga directo de su ámbito.
+ */
+export function projectFolderContainerPath(path: string, root?: string | null): string | null {
+  const parts = splitRootedPath(path, root);
+  if (!parts?.folder) return null;
+  return path.substring(0, path.lastIndexOf("/"));
+}
+
+/**
+ * Carpeta del ámbito dentro de `_archivados` que se comparte al archivar
+ * (`/{root}/_archivados/{ámbito}`), aunque el proyecto esté dentro de una
+ * carpeta de proyectos. Fuera del formato con raíz: la carpeta padre.
+ */
+export function archiveScopePath(archivedPath: string, root?: string | null): string {
+  const parts = splitRootedPath(archivedPath, root);
+  if (parts?.archived) return `/${root}/${ARCHIVE_FOLDER}/${parts.scope}`;
+  return archivedPath.substring(0, archivedPath.lastIndexOf("/"));
+}
+
 export { sanitizeSegment };

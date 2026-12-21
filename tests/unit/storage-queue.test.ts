@@ -22,7 +22,7 @@
  * `tests/unit/storage-share.test.ts`.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   provisioningJobFindFirst: vi.fn(),
@@ -43,10 +43,18 @@ const mocks = vi.hoisted(() => ({
   shareScopeFolder: vi.fn(),
   fileShareFindMany: vi.fn(),
   fileShareUpdate: vi.fn(),
+  attachmentFindMany: vi.fn(),
+  attachmentUpdate: vi.fn(),
+  listShallow: vi.fn(),
 }));
 
-vi.mock("@/lib/db/client", () => ({
-  prisma: {
+vi.mock("@/lib/db/client", () => {
+  const prisma = {
+    $transaction: (run: (tx: unknown) => unknown) => run(prisma),
+    attachment: {
+      findMany: (...args: unknown[]) => mocks.attachmentFindMany(...args),
+      update: (...args: unknown[]) => mocks.attachmentUpdate(...args),
+    },
     provisioningJob: {
       findFirst: (...args: unknown[]) => mocks.provisioningJobFindFirst(...args),
       update: (...args: unknown[]) => mocks.provisioningJobUpdate(...args),
@@ -66,8 +74,9 @@ vi.mock("@/lib/db/client", () => ({
       update: (...args: unknown[]) => mocks.workUpdate(...args),
       updateMany: (...args: unknown[]) => mocks.workUpdateMany(...args),
     },
-  },
-}));
+  };
+  return { prisma };
+});
 
 vi.mock("@/lib/storage/index", () => ({
   getStorageProvider: (...args: unknown[]) => mocks.getStorageProvider(...args),
@@ -123,9 +132,11 @@ beforeEach(() => {
     deleteFolder: mocks.deleteFolder,
     moveFolder: mocks.moveFolder,
     shareScopeFolder: mocks.shareScopeFolder,
+    listShallow: mocks.listShallow,
   });
   mocks.provisioningJobUpdate.mockResolvedValue(undefined);
   mocks.fileShareFindMany.mockResolvedValue([]);
+  mocks.attachmentFindMany.mockResolvedValue([]);
 });
 
 describe("processPending — ADD_MEMBER/REMOVE_MEMBER vs. dependencia todavía no lista (R1)", () => {
@@ -360,6 +371,7 @@ describe("processPending — carpetas bajo GENWORK_<EMPRESA> y archivado con dat
     expect(mocks.createWorkFolder).toHaveBeenCalledWith({
       scope: { groupName: "Ventas", storageGroupId: "gw-Ventas" },
       workName: "CAMPAÑA-OTOÑO_007",
+      projectFolderName: null,
     });
     expect(mocks.workUpdate).toHaveBeenCalledWith({
       where: { id: "work-1" },
@@ -392,6 +404,7 @@ describe("processPending — carpetas bajo GENWORK_<EMPRESA> y archivado con dat
     expect(mocks.createWorkFolder).toHaveBeenCalledWith({
       scope: { personalStorageUserId: "tomas@gen.net.ar", personalEmail: "tomas@gen.net.ar" },
       workName: "MI-PROYECTO_012",
+      projectFolderName: null,
     });
   });
 
@@ -434,7 +447,7 @@ describe("processPending — carpetas bajo GENWORK_<EMPRESA> y archivado con dat
     });
   });
 
-  it("MOVE/RENAME re-basa las rutas de los FileShare del proyecto", async () => {
+  it("MOVE/RENAME re-basa las rutas de los FileShare y adjuntos del proyecto", async () => {
     const from = "/GENWORK_GEN/VENTAS/INFORME_007";
     const to = "/GENWORK_GEN/VENTAS/REPORTE_007";
     queueSingleJob(
@@ -448,6 +461,7 @@ describe("processPending — carpetas bajo GENWORK_<EMPRESA> y archivado con dat
       { id: "s1", path: `${from}/a.pdf` },
       { id: "s2", path: `${from}/planos/b.pdf` },
     ]);
+    mocks.attachmentFindMany.mockResolvedValue([{ id: "a1", nextcloudPath: `${from}/foto.png` }]);
 
     await processPending();
 
@@ -455,6 +469,10 @@ describe("processPending — carpetas bajo GENWORK_<EMPRESA> y archivado con dat
     expect(mocks.fileShareUpdate).toHaveBeenCalledWith({
       where: { id: "s2" },
       data: { path: `${to}/planos/b.pdf` },
+    });
+    expect(mocks.attachmentUpdate).toHaveBeenCalledWith({
+      where: { id: "a1" },
+      data: { nextcloudPath: `${to}/foto.png` },
     });
   });
 
@@ -523,6 +541,7 @@ describe("processPending — Google Drive (carpetas por ID)", () => {
       folderPath: "drive-folder-id",
       direction: "archive",
       scope: { groupName: "Ventas", storageGroupId: "group-folder-id" },
+      projectFolderName: null,
     });
     expect(mocks.moveFolder).not.toHaveBeenCalled();
     expect(mocks.workUpdateMany).not.toHaveBeenCalled();
@@ -594,6 +613,8 @@ describe("processPending — RESCOPE_WORK_FOLDER (cambio de grupo del proyecto)"
     expect(moveWorkFolderToScope).toHaveBeenCalledWith({
       folderPath: "/GENWORK_GEN/VENTAS/INFORME_007",
       scope: { groupName: "Diseño", storageGroupId: "gw-Diseño" },
+      projectFolderName: null,
+      archived: false,
     });
     expect(mocks.workUpdateMany).toHaveBeenCalledWith({
       where: { id: "work-1" },
@@ -612,6 +633,8 @@ describe("processPending — RESCOPE_WORK_FOLDER (cambio de grupo del proyecto)"
     expect(moveWorkFolderToScope).toHaveBeenCalledWith({
       folderPath: "drive-id",
       scope: { personalStorageUserId: "t@gen.net.ar", personalEmail: "t@gen.net.ar" },
+      projectFolderName: null,
+      archived: false,
     });
     expect(mocks.workUpdateMany).not.toHaveBeenCalled();
   });
@@ -622,5 +645,236 @@ describe("processPending — RESCOPE_WORK_FOLDER (cambio de grupo del proyecto)"
     await processPending();
 
     expect(moveWorkFolderToScope).not.toHaveBeenCalled();
+  });
+});
+
+describe("processPending — carpetas de proyectos (feature 063)", () => {
+  beforeEach(() => {
+    vi.stubEnv("GENWORK_ORG", "gen");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("CREATE_WORK_FOLDER de un proyecto en carpeta: pasa el nombre de la carpeta al provider", async () => {
+    queueSingleJob(
+      makeJob({
+        kind: "CREATE_WORK_FOLDER",
+        payload: {
+          kind: "CREATE_WORK_FOLDER",
+          workId: "work-1",
+          workName: "Informe",
+          groupId: "group-1",
+          ownerUserId: null,
+        },
+      }),
+    );
+    mocks.workFindUnique.mockResolvedValue({
+      id: "work-1",
+      folderSeq: 7,
+      folderEnabledAt: NOW,
+      groupId: "group-1",
+      ownerId: null,
+      projectFolder: { name: "Acme SA" },
+    });
+    mocks.groupFindUniqueOrThrow.mockResolvedValue({ name: "Ventas", nextcloudGroupId: "gw-Ventas" });
+    mocks.createWorkFolder.mockResolvedValue({ folderPath: "/GENWORK_GEN/VENTAS/ACME-SA/INFORME_007" });
+
+    await processPending();
+
+    expect(mocks.createWorkFolder).toHaveBeenCalledWith({
+      scope: { groupName: "Ventas", storageGroupId: "gw-Ventas" },
+      workName: "INFORME_007",
+      projectFolderName: "Acme SA",
+    });
+  });
+
+  it("archivar un proyecto en carpeta: comparte _archivados/{ámbito}, no la subcarpeta", async () => {
+    const fromPath = "/GENWORK_GEN/VENTAS/ACME/INFORME_007";
+    const toPath = "/GENWORK_GEN/_archivados/VENTAS/ACME/INFORME_007";
+    queueSingleJob(
+      makeJob({
+        kind: "MOVE_WORK_FOLDER",
+        payload: { kind: "MOVE_WORK_FOLDER", workId: "work-1", fromPath, toPath },
+      }),
+    );
+    mocks.workFindUnique.mockResolvedValue({
+      nextcloudFolderPath: fromPath,
+      group: { name: "Ventas", nextcloudGroupId: "gw-Ventas" },
+      owner: null,
+    });
+    mocks.listShallow.mockResolvedValue([{ name: "OTRO_008" }]);
+
+    await processPending();
+
+    expect(mocks.shareScopeFolder).toHaveBeenCalledWith({
+      path: "/GENWORK_GEN/_archivados/VENTAS",
+      scope: { groupName: "Ventas", storageGroupId: "gw-Ventas" },
+    });
+  });
+
+  it("sacar el último proyecto de una carpeta: borra la carpeta vacía de origen", async () => {
+    const fromPath = "/GENWORK_GEN/VENTAS/ACME/INFORME_007";
+    queueSingleJob(
+      makeJob({
+        kind: "MOVE_WORK_FOLDER",
+        payload: {
+          kind: "MOVE_WORK_FOLDER",
+          workId: "work-1",
+          fromPath,
+          toPath: "/GENWORK_GEN/VENTAS/INFORME_007",
+        },
+      }),
+    );
+    mocks.workFindUnique.mockResolvedValue({ nextcloudFolderPath: fromPath, group: null, owner: null });
+    mocks.listShallow.mockResolvedValue([]);
+
+    await processPending();
+
+    expect(mocks.listShallow).toHaveBeenCalledWith("/GENWORK_GEN/VENTAS/ACME");
+    expect(mocks.deleteFolder).toHaveBeenCalledWith("/GENWORK_GEN/VENTAS/ACME");
+  });
+
+  it("la carpeta de origen con otros proyectos no se borra", async () => {
+    const fromPath = "/GENWORK_GEN/VENTAS/ACME/INFORME_007";
+    queueSingleJob(
+      makeJob({
+        kind: "MOVE_WORK_FOLDER",
+        payload: {
+          kind: "MOVE_WORK_FOLDER",
+          workId: "work-1",
+          fromPath,
+          toPath: "/GENWORK_GEN/VENTAS/OTRA/INFORME_007",
+        },
+      }),
+    );
+    mocks.workFindUnique.mockResolvedValue({ nextcloudFolderPath: fromPath, group: null, owner: null });
+    mocks.listShallow.mockResolvedValue([{ name: "OTRO_008" }]);
+
+    await processPending();
+
+    expect(mocks.deleteFolder).not.toHaveBeenCalled();
+  });
+
+  it("renombrar un proyecto dentro de su carpeta: no toca la carpeta", async () => {
+    const fromPath = "/GENWORK_GEN/VENTAS/ACME/INFORME_007";
+    queueSingleJob(
+      makeJob({
+        kind: "RENAME_WORK_FOLDER",
+        payload: {
+          kind: "RENAME_WORK_FOLDER",
+          workId: "work-1",
+          fromPath,
+          toPath: "/GENWORK_GEN/VENTAS/ACME/REPORTE_007",
+        },
+      }),
+    );
+    mocks.workFindUnique.mockResolvedValue({ nextcloudFolderPath: fromPath, group: null, owner: null });
+
+    await processPending();
+
+    expect(mocks.listShallow).not.toHaveBeenCalled();
+    expect(mocks.deleteFolder).not.toHaveBeenCalled();
+  });
+
+  it("RESCOPE: incluye la carpeta de proyectos en el destino y borra la de origen si quedó vacía", async () => {
+    const fromPath = "/GENWORK_GEN/VENTAS/ACME/INFORME_007";
+    const folderPath = "/GENWORK_GEN/DISEÑO/ACME/INFORME_007";
+    const moveWorkFolderToScope = vi.fn().mockResolvedValue({ folderPath });
+    mocks.getStorageProvider.mockResolvedValue({
+      moveWorkFolderToScope,
+      listShallow: mocks.listShallow,
+      deleteFolder: mocks.deleteFolder,
+    });
+    queueSingleJob(
+      makeJob({ kind: "RESCOPE_WORK_FOLDER", payload: { kind: "RESCOPE_WORK_FOLDER", workId: "work-1" } }),
+    );
+    mocks.workFindUnique.mockResolvedValue({
+      groupId: "group-2",
+      ownerId: null,
+      status: "ARCHIVED",
+      nextcloudFolderPath: fromPath,
+      projectFolder: { name: "Acme" },
+    });
+    mocks.groupFindUniqueOrThrow.mockResolvedValue({ name: "Diseño", nextcloudGroupId: "gw-Diseño" });
+    mocks.listShallow.mockResolvedValue([]);
+
+    await processPending();
+
+    expect(moveWorkFolderToScope).toHaveBeenCalledWith({
+      folderPath: fromPath,
+      scope: { groupName: "Diseño", storageGroupId: "gw-Diseño" },
+      projectFolderName: "Acme",
+      archived: true,
+    });
+    expect(mocks.deleteFolder).toHaveBeenCalledWith("/GENWORK_GEN/VENTAS/ACME");
+  });
+
+  it("archivar tras un cambio de carpeta pendiente: parte de la ruta actual, no de la del job", async () => {
+    const current = "/GENWORK_GEN/VENTAS/BETA/INFORME_007";
+    queueSingleJob(
+      makeJob({
+        kind: "MOVE_WORK_FOLDER",
+        payload: {
+          kind: "MOVE_WORK_FOLDER",
+          workId: "work-1",
+          fromPath: "/GENWORK_GEN/VENTAS/INFORME_007",
+          toPath: "/GENWORK_GEN/_archivados/VENTAS/INFORME_007",
+          direction: "archive",
+        },
+      }),
+    );
+    mocks.workFindUnique.mockResolvedValue({ nextcloudFolderPath: current, group: null, owner: null });
+    mocks.listShallow.mockResolvedValue([{ name: "OTRO_008" }]);
+
+    await processPending();
+
+    expect(mocks.moveFolder).toHaveBeenCalledWith(current, "/GENWORK_GEN/_archivados/VENTAS/BETA/INFORME_007");
+  });
+
+  it("renombrar tras un cambio de carpeta pendiente: renombra donde está hoy", async () => {
+    const current = "/GENWORK_GEN/VENTAS/BETA/INFORME_007";
+    queueSingleJob(
+      makeJob({
+        kind: "RENAME_WORK_FOLDER",
+        payload: {
+          kind: "RENAME_WORK_FOLDER",
+          workId: "work-1",
+          fromPath: "/GENWORK_GEN/VENTAS/INFORME_007",
+          toPath: "/GENWORK_GEN/VENTAS/REPORTE_007",
+        },
+      }),
+    );
+    mocks.workFindUnique.mockResolvedValue({ nextcloudFolderPath: current, group: null, owner: null });
+
+    await processPending();
+
+    expect(mocks.moveFolder).toHaveBeenCalledWith(current, "/GENWORK_GEN/VENTAS/BETA/REPORTE_007");
+  });
+
+  it("reintento de un archivado ya hecho (formato sin raíz): no anida _archivados dos veces", async () => {
+    vi.stubEnv("GENWORK_ORG", "");
+    const archived = "/genwork/Ventas/_archivados/INFORME_007";
+    queueSingleJob(
+      makeJob({
+        kind: "MOVE_WORK_FOLDER",
+        payload: {
+          kind: "MOVE_WORK_FOLDER",
+          workId: "work-1",
+          fromPath: "/genwork/Ventas/INFORME_007",
+          toPath: archived,
+          direction: "archive",
+        },
+      }),
+    );
+    mocks.workFindUnique.mockResolvedValue({ nextcloudFolderPath: archived, group: null, owner: null });
+
+    await processPending();
+
+    expect(mocks.moveFolder).not.toHaveBeenCalled();
+    expect(mocks.workUpdateMany).toHaveBeenCalledWith({
+      where: { id: "work-1" },
+      data: { nextcloudFolderPath: archived },
+    });
   });
 });

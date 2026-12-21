@@ -20,16 +20,18 @@ export function SettingsGroup({ label, children }: { label?: string; children: R
 
 /**
  * Fila de ajuste de 56 px: ícono de 20 en gris, título 15/600, una línea de
- * descripción en 12 gris y el chevron si navega.
+ * descripción en 12 gris y el chevron si navega (`href`) o abre algo (`onClick`).
  */
 export function SettingsRow({
   href,
+  onClick,
   icon: RowIcon,
   title,
   subtitle,
   trailing,
 }: {
   href?: string;
+  onClick?: () => void;
   icon?: Icon;
   title: ReactNode;
   subtitle?: ReactNode;
@@ -47,17 +49,24 @@ export function SettingsRow({
         {subtitle && <span className="settings-row-subtitle">{subtitle}</span>}
       </span>
       {trailing}
-      {href && !trailing && (
+      {(href || onClick) && !trailing && (
         <span className="settings-row-chevron">
           <ChevronRight size={20} aria-hidden="true" />
         </span>
       )}
     </>
   );
-  return href ? (
-    <Link className="settings-row" href={href}>
+  if (href) {
+    return (
+      <Link className="settings-row" href={href}>
+        {content}
+      </Link>
+    );
+  }
+  return onClick ? (
+    <button type="button" className="settings-row settings-row-button" onClick={onClick}>
       {content}
-    </Link>
+    </button>
   ) : (
     <div className="settings-row">{content}</div>
   );

@@ -1,53 +1,62 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NextcloudProvider } from "@/lib/storage/nextcloud";
+import { nextcloudPublicUrl } from "@/lib/storage/nextcloud-url";
 
-/**
- * Replica el cálculo de nextcloudUrl usado en
- * src/app/api/works/[id]/files/route.ts, para validar el patrón de URL
- * sin depender del wrapper de auth ni de la base de datos.
- */
-function buildNextcloudUrl(nextcloudUrlEnv: string | undefined, dir: string): string | null {
-  const ncUrl = nextcloudUrlEnv?.replace(/\/$/, "") ?? "";
-  return ncUrl ? `${ncUrl}/apps/files/?dir=${encodeURIComponent(dir)}` : null;
-}
+const internal = { NEXTCLOUD_URL: "http://nextcloud", NEXTCLOUD_HOST: "nube.example.com" };
 
-describe("nextcloud URL — construcción del link a la carpeta", () => {
-  it("genera la URL correcta para un path simple", () => {
-    const url = buildNextcloudUrl("http://localhost:8080", "/genwork/Grupo/001-Test");
-    expect(url).toBe("http://localhost:8080/apps/files/?dir=%2Fgenwork%2FGrupo%2F001-Test");
+describe("nextcloudPublicUrl — base que abre el navegador", () => {
+  it("NEXTCLOUD_PUBLIC_URL manda, sin barra final", () => {
+    const env = { ...internal, NEXTCLOUD_PUBLIC_URL: "https://archivos.example.com/nc/" };
+    expect(nextcloudPublicUrl("http://nextcloud", env)).toBe("https://archivos.example.com/nc");
   });
 
-  it("quita la barra final de NEXTCLOUD_URL antes de concatenar", () => {
-    const url = buildNextcloudUrl("http://localhost:8080/", "/genwork/Grupo/001-Test");
-    expect(url).toBe("http://localhost:8080/apps/files/?dir=%2Fgenwork%2FGrupo%2F001-Test");
-  });
-
-  it("encodea espacios y caracteres especiales del path", () => {
-    const url = buildNextcloudUrl("http://localhost:8080", "/genwork/Grupo/005-Mi Proyecto");
-    expect(url).toBe("http://localhost:8080/apps/files/?dir=%2Fgenwork%2FGrupo%2F005-Mi%20Proyecto");
-  });
-
-  it("encodea arroba y punto en espacios personales", () => {
-    const url = buildNextcloudUrl(
-      "http://localhost:8080",
-      "/genwork-personal/user@mail.com/001-Test",
-    );
-    expect(url).toBe(
-      "http://localhost:8080/apps/files/?dir=%2Fgenwork-personal%2Fuser%40mail.com%2F001-Test",
-    );
-  });
-
-  it("devuelve null si no hay NEXTCLOUD_URL configurada", () => {
-    const url = buildNextcloudUrl(undefined, "/genwork/Grupo/001-Test");
-    expect(url).toBeNull();
-  });
-
-  it("soporta subpaths anidados dentro de la carpeta", () => {
-    const url = buildNextcloudUrl(
+  it("sin ella, la URL interna del despliegue se cambia por https://NEXTCLOUD_HOST", () => {
+    expect(nextcloudPublicUrl("http://nextcloud/", { ...internal, NEXTCLOUD_PUBLIC_URL: "" })).toBe(
       "https://nube.example.com",
-      "/genwork/Grupo/001-Test/subcarpeta",
     );
-    expect(url).toBe(
-      "https://nube.example.com/apps/files/?dir=%2Fgenwork%2FGrupo%2F001-Test%2Fsubcarpeta",
+  });
+
+  it("un Nextcloud externo cargado en el panel conserva su URL", () => {
+    expect(nextcloudPublicUrl("https://cloud.otra.com", internal)).toBe("https://cloud.otra.com");
+  });
+
+  it("sin variables públicas queda la URL de conexión", () => {
+    expect(nextcloudPublicUrl("http://localhost:8081/", {})).toBe("http://localhost:8081");
+  });
+});
+
+describe("NextcloudProvider.webUrl — link de «Abrir en Nextcloud»", () => {
+  const provider = new NextcloudProvider({ url: "http://nextcloud", adminUser: "ncadmin", adminPassword: "x" });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("va por id de archivo sobre la base pública", async () => {
+    vi.stubEnv("NEXTCLOUD_PUBLIC_URL", "https://nube.example.com");
+    const fetchMock = vi.fn<(url: string) => Promise<Pick<Response, "status" | "text">>>(async () => ({
+      status: 207,
+      text: async () => "<d:multistatus><oc:fileid>4321</oc:fileid></d:multistatus>",
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(provider.webUrl("/genwork/Grupo/005-Mi Proyecto")).resolves.toBe("https://nube.example.com/f/4321");
+    // A Nextcloud se le habla por la URL interna.
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "http://nextcloud/remote.php/dav/files/ncadmin/genwork/Grupo/005-Mi%20Proyecto",
+    );
+  });
+
+  it.each([
+    ["la carpeta no existe", async () => ({ status: 404, text: async () => "" })],
+    ["Nextcloud no responde", async () => Promise.reject(new TypeError("fetch failed"))],
+  ])("si %s, cae al link por ruta", async (_caso, impl) => {
+    vi.stubEnv("NEXTCLOUD_PUBLIC_URL", "https://nube.example.com");
+    vi.stubGlobal("fetch", vi.fn(impl));
+
+    await expect(provider.webUrl("/genwork/Grupo/001-Test")).resolves.toBe(
+      "https://nube.example.com/apps/files/?dir=%2Fgenwork%2FGrupo%2F001-Test",
     );
   });
 });

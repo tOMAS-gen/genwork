@@ -17,6 +17,7 @@ import { notFound } from "@/server/api";
 import { getUserContext } from "@/server/user-context";
 import { access, type Access, type UserContext } from "@/lib/domain/permissions";
 import type { StorageProvider } from "./provider";
+import { isSafeName, isSafeRelativePath } from "./safeInput";
 
 /** Nivel de acceso mínimo requerido por la operación. */
 export type RequiredAccess = "read" | "operate";
@@ -101,13 +102,19 @@ export function invalidPath(msg = "Ruta de archivo inválida"): ApiError {
   return new ApiError(400, "INVALID_PATH", msg);
 }
 
+/** 400 `INVALID_NAME` si `name` no sirve como nombre de un archivo o carpeta. */
+export function assertSafeName(name: string): void {
+  if (!isSafeName(name)) throw new ApiError(400, "INVALID_NAME", "El nombre no es válido");
+}
+
 /**
  * Normaliza y confina un `path` recibido del cliente dentro de `rootFolderPath`
  * (la carpeta del trabajo en el proveedor). Devuelve el path absoluto del
  * proveedor listo para usar.
  *
  * Rechaza con `INVALID_PATH` (FR-007) cualquier intento de escapar la carpeta:
- * segmentos `..`, paths absolutos, backslashes de Windows, bytes nulos.
+ * segmentos `..` (también codificados), paths absolutos, backslashes de
+ * Windows, bytes nulos y caracteres de control.
  *
  * Un `clientPath` vacío/ausente resuelve a la raíz del trabajo.
  */
@@ -116,18 +123,13 @@ export function confineWorkPath(rootFolderPath: string, clientPath: string | nul
 
   if (clientPath == null) return root;
 
-  // Rechazos duros antes de normalizar: bytes nulos, backslashes de Windows.
-  if (clientPath.includes("\0") || clientPath.includes("\\")) {
-    throw invalidPath();
+  // Rechazos duros antes de normalizar.
+  if (typeof clientPath !== "string" || !isSafeRelativePath(clientPath)) {
+    throw invalidPath("La ruta no puede salir de la carpeta del trabajo");
   }
 
   const trimmed = clientPath.trim();
   if (trimmed === "") return root;
-
-  // Path absoluto: el cliente solo puede referirse a rutas relativas a su carpeta.
-  if (trimmed.startsWith("/")) {
-    throw invalidPath("No se permiten rutas absolutas");
-  }
 
   const resolved: string[] = [];
   for (const segment of trimmed.split("/")) {
@@ -149,6 +151,18 @@ export function confineWorkPath(rootFolderPath: string, clientPath: string | nul
 }
 
 /**
+ * Ruta del proveedor → ruta relativa a la carpeta del trabajo, la que usan los
+ * clientes. Los IDs opacos (Drive) quedan igual.
+ */
+export function toClientPath(rootFolderPath: string, providerPath: string): string {
+  const root = rootFolderPath.replace(/\/+$/, "");
+  if (providerPath === root) return "";
+  if (providerPath.startsWith(`${root}/`)) return providerPath.slice(root.length + 1);
+  // Una ruta fuera de la raíz no se expone: solo el nombre.
+  return providerPath.slice(providerPath.lastIndexOf("/") + 1);
+}
+
+/**
  * Igual que `confineWorkPath`, pero delegando en el proveedor cuando sus
  * "paths" no son rutas (Google Drive: IDs opacos). El proveedor valida que el
  * elemento esté dentro de la carpeta del trabajo (FR-007) y sus códigos de
@@ -160,6 +174,7 @@ export async function resolveWorkPath(
   clientPath: string | null | undefined,
 ): Promise<string> {
   if (!storage.resolveItem) return confineWorkPath(rootFolderPath, clientPath);
+  if (clientPath != null && typeof clientPath !== "string") throw invalidPath();
   try {
     return await storage.resolveItem(rootFolderPath, clientPath);
   } catch (err) {

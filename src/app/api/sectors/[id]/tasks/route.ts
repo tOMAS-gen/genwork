@@ -3,9 +3,9 @@ import { prisma } from "@/lib/db/client";
 import { notFound, withApi } from "@/server/api";
 import { requireInternal } from "@/server/guards";
 import { getUserContext } from "@/server/user-context";
-import { accessSector, canManageMyDay, type UserContext } from "@/lib/domain/permissions";
+import { accessSector, canManageMyDay, type UserContext, taskAccess } from "@/lib/domain/permissions";
 import { applyTaskFilters, type TaskFilters } from "@/lib/domain/views/filters";
-import { loadApplicableStatusSet, execSectorIdsOf, statusOptionDto } from "@/server/tasks";
+import { loadApplicableStatusSet, execSectorIdsOf, statusOptionDto, toTaskRef } from "@/server/tasks";
 import { isContainerTask } from "@/lib/domain/tasks/unfinishedCount";
 import { TASK_IN_ACTIVE_PROJECT_OR_LOOSE, TASK_NOT_IN_TEMPLATE } from "@/server/workFilters";
 import { OBJECTIVE_REF_SELECT } from "@/lib/domain/objectives/select";
@@ -260,14 +260,16 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (req, { pa
       ...((t.subtasks as { id: string }[] | undefined) ?? []).map((s) => s.id),
     ]),
   );
-  const refs = await withStatusOptions(
-    nestByParent(
-      applyTaskFilters(
-        dedupe(refLinks.map((l) => l.task)).filter((t) => !execIds.has(t.id)),
-        filters,
-      ),
-    ),
-  );
+  // Regla 8: la referencia da lectura a quien OPERA el sector; quien solo lo lee
+  // ve las referencias a las que igual tiene acceso.
+  let refTasks = dedupe(refLinks.map((l) => l.task)).filter((t) => !execIds.has(t.id));
+  if (level !== "operate") {
+    const readable = await Promise.all(
+      refTasks.map(async (t) => taskAccess(ctx, await toTaskRef(t)) !== "none"),
+    );
+    refTasks = refTasks.filter((_, i) => readable[i]);
+  }
+  const refs = await withStatusOptions(nestByParent(applyTaskFilters(refTasks, filters)));
 
   // Split exec tasks: loose (no project) vs grouped by work
   const looseExec = allExec.filter((t) => t.workId === null);

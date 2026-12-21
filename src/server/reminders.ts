@@ -8,7 +8,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { badRequest, forbidden, notFound } from "@/server/api";
 import { getUserContext } from "@/server/user-context";
-import type { UserContext } from "@/lib/domain/permissions";
+import { requireWorkAccess } from "@/server/works";
+import { requireReadableSector } from "@/server/sectors";
+import { isWriterRole, type UserContext } from "@/lib/domain/permissions";
 import type { RecurrenceRule } from "@/lib/domain/reminders/types";
 import type { Prisma, Reminder, ReminderLead } from "@prisma/client";
 
@@ -79,11 +81,23 @@ export function toRecurrenceRule(r: Reminder): RecurrenceRule {
   };
 }
 
+/**
+ * El vínculo muestra el nombre del recurso en avisos y correos: solo se puede
+ * enlazar lo que se ve. Las tareas tienen su propio gate (`assertTaskReminder`).
+ */
+async function assertLinkAccess(ctx: UserContext, input: ReminderInputParsed): Promise<void> {
+  if (!input.linkId) return;
+  if (input.linkType === "WORK") await requireWorkAccess(ctx, input.linkId, "read");
+  if (input.linkType === "SECTOR") await requireReadableSector(ctx, input.linkId);
+}
+
 /** ¿Puede el usuario crear un recordatorio con este alcance? */
 async function assertCanCreate(
   ctx: UserContext,
   input: ReminderInputParsed,
 ): Promise<void> {
+  // La API ya lo corta con `requireWriter`; el MCP entra directo por acá.
+  if (!isWriterRole(ctx.globalRole)) throw forbidden("Tu cuenta es de solo lectura");
   if (input.linkType === "TASK" && input.linkId) await assertTaskReminder(ctx.id, input.linkId);
   if (input.scope === "GLOBAL") {
     if (ctx.globalRole !== "SUPERADMIN") throw forbidden("Solo el administrador crea recordatorios globales");
@@ -99,6 +113,7 @@ async function assertCanCreate(
 
 /** ¿Puede el usuario editar/borrar este recordatorio? */
 export function canMutate(ctx: UserContext, r: Reminder): boolean {
+  if (!isWriterRole(ctx.globalRole)) return false;
   if (ctx.globalRole === "SUPERADMIN") return true;
   if (r.scope === "GLOBAL") return false; // solo superadmin
   if (r.scope === "INDIVIDUAL") return r.ownerId === ctx.id;
@@ -133,6 +148,7 @@ function buildData(userId: string, input: ReminderInputParsed): Prisma.ReminderC
 export async function createReminder(userId: string, input: ReminderInputParsed) {
   const ctx = await getUserContext(userId);
   await assertCanCreate(ctx, input);
+  await assertLinkAccess(ctx, input);
   return prisma.reminder.create({ data: buildData(userId, input), include: { leads: true } });
 }
 
@@ -144,6 +160,8 @@ export async function updateReminder(userId: string, id: string, input: Reminder
   // El alcance no se cambia en edición (evita saltos de permiso); debe coincidir.
   if (input.scope !== existing.scope) throw badRequest("No se puede cambiar el alcance de un recordatorio");
   await assertCanCreate(ctx, input); // revalida groupId/permiso del alcance
+  // Solo si cambia: quien edita un aviso ajeno conserva el vínculo que ya tenía.
+  if (input.linkId !== existing.linkId || input.linkType !== existing.linkType) await assertLinkAccess(ctx, input);
 
   const [reminder] = await prisma.$transaction([
     prisma.reminder.update({

@@ -5,6 +5,8 @@ import {
   parseFolderCode,
   computeArchivePath,
   computeRenamePath,
+  projectFolderContainerPath,
+  archiveScopePath,
 } from "@/lib/storage/paths";
 import { rootNameFor, storageRootName } from "@/lib/storage/root";
 import { confineWorkPath } from "@/lib/storage/access-check";
@@ -307,5 +309,34 @@ describe("rootNameFor — empresa definida desde el panel admin", () => {
     expect(rootNameFor("Acme SA")).toBe("GENWORK_ACME-SA");
     expect(rootNameFor("  ")).toBeNull();
     expect(rootNameFor(null)).toBeNull();
+  });
+});
+
+describe("carpetas de proyectos (feature 063)", () => {
+  const root = "GENWORK_GEN";
+
+  it("archivar un proyecto en carpeta replica la carpeta dentro de _archivados", () => {
+    const archived = computeArchivePath("/GENWORK_GEN/VENTAS/ACME/INFORME_007", "archive", root);
+    expect(archived).toBe("/GENWORK_GEN/_archivados/VENTAS/ACME/INFORME_007");
+    expect(computeArchivePath(archived, "unarchive", root)).toBe("/GENWORK_GEN/VENTAS/ACME/INFORME_007");
+  });
+
+  it("projectFolderContainerPath devuelve la carpeta solo si el proyecto está en una", () => {
+    expect(projectFolderContainerPath("/GENWORK_GEN/VENTAS/ACME/INFORME_007", root)).toBe(
+      "/GENWORK_GEN/VENTAS/ACME",
+    );
+    expect(projectFolderContainerPath("/GENWORK_GEN/_archivados/VENTAS/ACME/INFORME_007", root)).toBe(
+      "/GENWORK_GEN/_archivados/VENTAS/ACME",
+    );
+    expect(projectFolderContainerPath("/GENWORK_GEN/VENTAS/INFORME_007", root)).toBeNull();
+  });
+
+  it("archiveScopePath comparte _archivados/{ámbito} aunque haya carpeta", () => {
+    expect(archiveScopePath("/GENWORK_GEN/_archivados/VENTAS/ACME/INFORME_007", root)).toBe(
+      "/GENWORK_GEN/_archivados/VENTAS",
+    );
+    expect(archiveScopePath("/genwork/Ventas/_archivados/INFORME_007", null)).toBe(
+      "/genwork/Ventas/_archivados",
+    );
   });
 });

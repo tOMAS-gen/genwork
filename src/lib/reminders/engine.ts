@@ -19,6 +19,7 @@ import { toRecurrenceRule } from "@/server/reminders";
 import { sendReminderEmail } from "./email/send";
 import { renderReminderEmail } from "./email/template";
 import { resolveReminderLink, appBaseUrl } from "./link";
+import { getUserContext } from "@/server/user-context";
 
 const DAY_MS = 86_400_000;
 const CATCHUP_DAYS = 2; // reprocesa disparos perdidos si el ticker estuvo caído
@@ -137,7 +138,7 @@ async function dispatchEmails(): Promise<void> {
   });
 
   for (const d of pending) {
-    const link = await resolveReminderLink(d.reminder.linkType, d.reminder.linkId);
+    const link = await resolveReminderLink(d.reminder.linkType, d.reminder.linkId, await getUserContext(d.userId));
     const linkUrl = link?.available && link.path ? `${appBaseUrl()}${link.path}` : null;
     const { subject, html } = renderReminderEmail({
       title: d.reminder.title,

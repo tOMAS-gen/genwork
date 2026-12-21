@@ -8,6 +8,7 @@ import type { TaskDto } from "@/components/tasks/TaskItem";
 import { TaskBoardView } from "@/components/tasks/TaskBoardView";
 import { TaskViewToggle } from "@/components/tasks/TaskViewToggle";
 import { ProjectMenu } from "@/components/projects/ProjectMenu";
+import { MoveToFolderDialog } from "@/components/projects/MoveToFolderDialog";
 import { LabelPicker, type WorkLabelDto } from "@/components/works/LabelPicker";
 import { ProjectTabs } from "@/components/works/ProjectTabs";
 import { StatusBar } from "@/components/works/StatusBar";
@@ -52,6 +53,9 @@ interface WorkFull {
   status: "ACTIVE" | "ARCHIVED";
   groupId: string | null;
   group: { id: string; name: string } | null;
+  /** Feature 063: carpeta de proyectos (cliente, organización o tipo de trabajo). */
+  projectFolderId: string | null;
+  projectFolder: { id: string; name: string } | null;
   doc: { content: unknown } | null;
   /** Todas las raíces del proyecto (generales y de objetivos), cada una con `objectiveId`. */
   tasks: TaskDto[];
@@ -60,7 +64,6 @@ interface WorkFull {
   attachments: { id: string; fileName: string; size: number }[];
   archive: { status: "BUILDING" | "READY" | "CONFIRMED" | "FAILED" } | null;
   labels: WorkLabelDto[];
-  nextcloudFolderPath: string | null;
   folderSeq: number;
   code: string;
   dueDate: string | null;
@@ -131,6 +134,7 @@ export default function WorkPage({ params }: { params: Promise<{ id: string }> }
     work !== null,
   );
   const [addObjectiveOpen, setAddObjectiveOpen] = useState(false);
+  const [moveToFolderOpen, setMoveToFolderOpen] = useState(false);
   /** Objetivo al que hay que bajar cuando su sección esté en pantalla. */
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
 
@@ -210,6 +214,8 @@ export default function WorkPage({ params }: { params: Promise<{ id: string }> }
   // La descripción la edita quien opera el proyecto (miembro del grupo, dueño
   // personal o super-admin): un lector veía el editor y el guardado fallaba.
   const canEditDescription = editable && work.access === "operate";
+  // Feature 063: las plantillas no van en carpetas.
+  const canMoveToFolder = work.access === "operate" && !work.isTemplate;
   // objetivos (crítica I6): gestionar objetivos exige operar el proyecto; en una
   // plantilla no hay objetivos (una plantilla ES un objetivo).
   const canManageObjectives = editable && work.access === "operate" && !work.isTemplate;
@@ -247,6 +253,24 @@ export default function WorkPage({ params }: { params: Promise<{ id: string }> }
                   </div>
                   <div className="work-subtitle">
                     <p>{work.group ? `Grupo ${work.group.name}` : "Espacio personal"}</p>
+                    {canMoveToFolder ? (
+                      <button
+                        type="button"
+                        className="work-folder-chip"
+                        onClick={() => setMoveToFolderOpen(true)}
+                        title="Mover a carpeta"
+                      >
+                        <Folder size={14} aria-hidden="true" />
+                        <span>{work.projectFolder?.name ?? "Sin carpeta"}</span>
+                      </button>
+                    ) : (
+                      work.projectFolder && (
+                        <span className="work-folder-chip">
+                          <Folder size={14} aria-hidden="true" />
+                          <span>{work.projectFolder.name}</span>
+                        </span>
+                      )
+                    )}
                     <span className="work-state">
                       {work.isTemplate
                         ? "Plantilla de objetivo"
@@ -265,6 +289,19 @@ export default function WorkPage({ params }: { params: Promise<{ id: string }> }
                 onRenamed={load}
                 groupId={work.groupId}
                 canChangeScope={work.canChangeScope}
+                onMoveToFolder={canMoveToFolder ? () => setMoveToFolderOpen(true) : undefined}
+              />
+              <MoveToFolderDialog
+                work={
+                  moveToFolderOpen
+                    ? { id, name: work.name, groupId: work.groupId, projectFolderId: work.projectFolderId }
+                    : null
+                }
+                onClose={() => setMoveToFolderOpen(false)}
+                onMoved={(folder) => {
+                  toast(folder ? `Movido a ${folder.name}` : "Proyecto sin carpeta", "success");
+                  load();
+                }}
               />
             </div>
 

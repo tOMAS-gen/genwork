@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import type { ShareMode } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
+import { canReadSector } from "@/server/sectors";
+import { getUserContext } from "@/server/user-context";
 import { ApiError, badRequest, withApi } from "@/server/api";
 import { requireInternal } from "@/server/guards";
-import { assertWorkAccess, confineWorkPath, resolveWorkPath } from "@/lib/storage/access-check";
+import { assertWorkAccess, confineWorkPath, resolveWorkPath, toClientPath } from "@/lib/storage/access-check";
 import { getStorageProvider } from "@/lib/storage";
 import { StorageIdentityMissingError } from "@/lib/storage/identity";
 import { encryptSecret } from "@/lib/crypto";
@@ -27,6 +29,7 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (req, { pa
     throw new ApiError(404, "NOT_FOUND", "Sin carpeta de archivos configurada");
   }
 
+  const root = work.nextcloudFolderPath;
   const { searchParams } = new URL(req.url);
   if (!searchParams.has("path")) {
     throw badRequest("Falta el parámetro path");
@@ -69,6 +72,7 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (req, { pa
   return NextResponse.json({
     shares: shares.map(({ targetUser, targetSector, ...share }) => ({
       ...share,
+      path: toClientPath(root, share.path),
       targetUserName: targetUser?.name ?? targetUser?.email ?? undefined,
       targetSectorName: targetSector?.name ?? undefined,
     })),
@@ -215,8 +219,7 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { p
   // si el proveedor activo no soporta un share "interno" sin destinatario
   // puntual, el catch de abajo lo traduce a 503 STORAGE_UNAVAILABLE.
   if (mode === "INTERNAL" && targetSectorId) {
-    const sector = await prisma.sector.findUnique({ where: { id: targetSectorId } });
-    if (!sector) {
+    if (!(await canReadSector(await getUserContext(session.user.id), targetSectorId))) {
       throw new ApiError(400, "INVALID_SHARE", "El sector destinatario no existe");
     }
   }

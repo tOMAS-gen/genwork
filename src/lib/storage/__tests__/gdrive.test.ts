@@ -274,6 +274,114 @@ describe("GoogleDriveProvider — requests a la Drive API", () => {
     });
   });
 
+  describe("errores temporales de Drive", () => {
+    const provider = () => new GoogleDriveProvider(cfg);
+    const fail = (status: number) => jsonResponse({ error: "x" }, { ok: false, status });
+    const upload = () =>
+      provider().upload({ folderPath: "folder-id", fileName: "x.txt", data: Buffer.from("x") });
+
+    /** Corre la operación sin esperar de verdad las pausas entre reintentos. */
+    async function run<T>(op: () => Promise<T>) {
+      const result = op().then(
+        (value) => ({ value, error: undefined }),
+        (error: Error) => ({ value: undefined, error }),
+      );
+      await vi.runAllTimersAsync();
+      return result;
+    }
+
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it("lecturas: 503, corte de red y 429 se reintentan con esperas de 1, 2 y 4 s", async () => {
+      fetchMock
+        .mockResolvedValueOnce(fail(503))
+        .mockRejectedValueOnce(new TypeError("fetch failed"))
+        .mockResolvedValueOnce(fail(429))
+        .mockResolvedValueOnce(jsonResponse({ files: [] }));
+
+      const pending = provider().listShallow("folder-id");
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1 + 2000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(4000);
+
+      await expect(pending).resolves.toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it("se rinde después de 3 reintentos", async () => {
+      fetchMock.mockResolvedValue(fail(500));
+
+      const { error } = await run(() => provider().listShallow("folder-id"));
+
+      expect(error?.message).toMatch(/HTTP 500/);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it("un 403 no se reintenta", async () => {
+      fetchMock.mockResolvedValue(fail(403));
+
+      await run(upload);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("subida: un 429 se repite; un 5xx o un corte no (duplicaría el archivo)", async () => {
+      fetchMock.mockResolvedValueOnce(fail(429)).mockResolvedValueOnce(jsonResponse({ id: "new-file-id" }));
+      expect((await run(upload)).value).toEqual({ filePath: "new-file-id" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      fetchMock.mockClear();
+      fetchMock.mockResolvedValueOnce(fail(503));
+      expect((await run(upload)).error?.message).toMatch(/HTTP 503/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      fetchMock.mockClear();
+      fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+      expect((await run(upload)).error).toBeInstanceOf(TypeError);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("sesión de subida directa: un 5xx se repite (no crea ningún archivo)", async () => {
+      fetchMock
+        .mockResolvedValueOnce(fail(503))
+        .mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers({ location: "https://up.example/s" }) });
+
+      const { value } = await run(() =>
+        provider().createUploadSession({ folderPath: "folder-id", fileName: "x.txt", size: 1 }),
+      );
+
+      expect(value).toEqual({ uploadUrl: "https://up.example/s" });
+    });
+
+    it("crear carpeta: un 5xx no se repite (duplicaría), un 429 sí", async () => {
+      const created = () => jsonResponse({ id: "folder" });
+      const notFound = () => jsonResponse({ files: [] });
+      const create = () => provider().createFolder({ folderPath: "parent", name: "Planos" });
+
+      fetchMock.mockResolvedValueOnce(notFound()).mockResolvedValueOnce(fail(500));
+      expect((await run(create)).error?.message).toMatch(/HTTP 500/);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      fetchMock.mockClear();
+      fetchMock
+        .mockResolvedValueOnce(notFound())
+        .mockResolvedValueOnce(fail(429))
+        .mockResolvedValueOnce(created());
+      expect((await run(create)).value).toEqual({ path: "folder" });
+    });
+
+    it("borrar: si el reintento ya no lo encuentra, estaba borrado", async () => {
+      fetchMock.mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValueOnce(fail(404));
+
+      const { error } = await run(() => provider().delete("file-id"));
+
+      expect(error).toBeUndefined();
+    });
+  });
+
   describe("createUploadSession", () => {
     it("abre una sesión resumable con tamaño, tipo y origen, y devuelve la URL de Location", async () => {
       fetchMock.mockResolvedValueOnce({
@@ -361,10 +469,10 @@ describe("GoogleDriveProvider — requests a la Drive API", () => {
     });
 
     it("propaga el error si falla por un motivo distinto de 404", async () => {
-      fetchMock.mockResolvedValueOnce(jsonResponse({}, { ok: false, status: 500 }));
+      fetchMock.mockResolvedValueOnce(jsonResponse({}, { ok: false, status: 403 }));
 
       const provider = new GoogleDriveProvider(cfg);
-      await expect(provider.deleteFolder("folder-id")).rejects.toThrow(/HTTP 500/);
+      await expect(provider.deleteFolder("folder-id")).rejects.toThrow(/HTTP 403/);
     });
   });
 
@@ -590,5 +698,103 @@ describe("GoogleDriveProvider — requests a la Drive API", () => {
 
       await expect(from.relocateGenworkRoot(to)).rejects.toMatchObject({ code: "INVALID_TARGET" });
     });
+  });
+});
+
+describe("GoogleDriveProvider — carpetas de proyectos (feature 063)", () => {
+  beforeEach(() => vi.stubEnv("GENWORK_ORG", "Gen"));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  /** Drive en memoria: carpetas por id con nombre y padre. */
+  function fakeDrive(folders: Record<string, { name: string; parent: string; trashed?: boolean }>) {
+    let created = 0;
+    const json = (body: unknown) => jsonResponse(body);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        const u = new URL(url);
+        const id = u.pathname.split("/files/")[1];
+        if (init.method === "GET" && id) return json({ id, parents: folders[id] ? [folders[id].parent] : [] });
+        if (init.method === "GET") {
+          const q = u.searchParams.get("q")!;
+          const parent = /'([^']+)' in parents/.exec(q)![1];
+          const name = /name = '([^']+)'/.exec(q)?.[1];
+          return json({
+            files: Object.entries(folders)
+              .filter(([, f]) => !f.trashed && f.parent === parent && (!name || f.name === name))
+              .map(([folderId, f]) => ({ id: folderId, name: f.name })),
+          });
+        }
+        if (init.method === "POST") {
+          const body = JSON.parse(init.body as string);
+          const folderId = `new-${++created}`;
+          folders[folderId] = { name: body.name, parent: body.parents[0] };
+          return json({ id: folderId });
+        }
+        if (init.method === "PATCH") {
+          const parent = u.searchParams.get("addParents");
+          if (parent) folders[id].parent = parent;
+          if (init.body) Object.assign(folders[id], JSON.parse(init.body as string));
+        }
+        if (init.method === "DELETE") delete folders[id];
+        return json({ id });
+      }),
+    );
+    return folders;
+  }
+
+  const initial = () => ({
+    root: { name: "GENWORK_GEN", parent: "root-folder-id" },
+    group: { name: "VENTAS", parent: "root" },
+    acme: { name: "ACME", parent: "group" },
+    work: { name: "INFORME_007", parent: "acme" },
+  });
+  const scope = { groupName: "Ventas", storageGroupId: "group" };
+
+  it("cambiar de carpeta mueve por ID y manda a la papelera la carpeta de proyectos que quedó vacía", async () => {
+    const folders = fakeDrive(initial());
+
+    await new GoogleDriveProvider(cfg).moveWorkFolderToScope({
+      folderPath: "work",
+      scope,
+      projectFolderName: "Beta",
+    });
+
+    expect(folders.work.parent).toBe("new-1");
+    expect(folders["new-1"]).toEqual({ name: "BETA", parent: "group" });
+    // A la papelera, no borrada: su contenido se podría recuperar.
+    expect(folders.acme).toMatchObject({ trashed: true });
+  });
+
+  it("sacar de la carpeta nunca borra la carpeta del ámbito", async () => {
+    const folders = fakeDrive({ ...initial(), work: { name: "INFORME_007", parent: "group" } });
+
+    await new GoogleDriveProvider(cfg).moveWorkFolderToScope({
+      folderPath: "work",
+      scope: { groupName: "Otro" },
+      projectFolderName: null,
+    });
+
+    expect(folders.group).toEqual({ name: "VENTAS", parent: "root" });
+  });
+
+  it("tampoco borra la carpeta vacía de un ámbito dentro de _archivados", async () => {
+    const folders = fakeDrive({
+      ...initial(),
+      archive: { name: "_archivados", parent: "root" },
+      archivedGroup: { name: "VENTAS", parent: "archive" },
+      work: { name: "INFORME_007", parent: "archivedGroup" },
+    });
+
+    await new GoogleDriveProvider(cfg).moveWorkFolderToScope({
+      folderPath: "work",
+      scope: { groupName: "Otro" },
+      archived: true,
+    });
+
+    expect(folders.archivedGroup).toEqual({ name: "VENTAS", parent: "archive" });
   });
 });
