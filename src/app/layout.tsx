@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Montserrat, Roboto_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { ThemeScript } from "@gen/ui";
 import "@gen/ui/styles.css";
 import "@gen/ui/themes/genwork.css";
@@ -7,10 +7,18 @@ import "./genwork-tokens.css";
 import "./globals.css";
 import { Providers } from "./providers";
 
-const montserrat = Montserrat({ subsets: ["latin"], variable: "--font-sans" });
-const robotoMono = Roboto_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+// Fuentes versionadas en el repo (las mismas variables que usa la app, OFL):
+// next/font/google las baja al compilar y un corte de red rompía el build.
+const montserrat = localFont({
+  src: "./fonts/Montserrat-latin.woff2",
+  weight: "100 900",
+  display: "swap",
+  variable: "--font-sans",
+});
+const robotoMono = localFont({
+  src: "./fonts/RobotoMono-latin.woff2",
+  weight: "100 700",
+  display: "swap",
   variable: "--font-mono",
 });
 

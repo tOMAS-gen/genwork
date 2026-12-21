@@ -53,8 +53,10 @@ class SettingsRow extends StatelessWidget {
     this.subtitle,
     this.technicalSubtitle = false,
     this.trailing,
+    this.footer,
     this.onTap,
     this.navigates = true,
+    this.actionTrailing = false,
   });
 
   final String title;
@@ -69,6 +71,13 @@ class SettingsRow extends StatelessWidget {
 
   /// Por defecto, chevron si la fila navega.
   final Widget? trailing;
+
+  /// Debajo de la descripción (el rol de un miembro, P14).
+  final Widget? footer;
+
+  /// La fila termina en un «⋯» de 48 dp, que ya deja su propio margen: el
+  /// título gana ese ancho (P14, P26).
+  final bool actionTrailing;
   final VoidCallback? onTap;
 
   /// En falso, la fila ejecuta una acción (Cerrar sesión) y no lleva chevron.
@@ -87,26 +96,40 @@ class SettingsRow extends StatelessWidget {
       // Denso: sus líneas base están pensadas para una fila de 64.
       dense: true,
       minVerticalPadding: AppSpacing.xs,
-      contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+      contentPadding: EdgeInsets.only(
+        left: AppSpacing.md,
+        right: actionTrailing ? AppSpacing.xxs : AppSpacing.md,
+      ),
       minLeadingWidth: AppSpacing.lg,
-      horizontalTitleGap: AppSpacing.md,
+      horizontalTitleGap: actionTrailing ? AppSpacing.sm : AppSpacing.md,
       // Sin ícono, el texto igual arranca en la columna de los demás.
       leading: lead ?? const SizedBox(width: AppSpacing.lg),
       title: Text(
         title,
         style: AppTextStyles.cardTitle.copyWith(color: c.text),
       ),
-      subtitle: subtitle == null
+      subtitle: subtitle == null && footer == null
           ? null
-          : Text(
-              subtitle!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  (technicalSubtitle
-                          ? AppTextStyles.technical
-                          : AppTextStyles.supporting)
-                      .copyWith(color: c.muted),
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        (technicalSubtitle
+                                ? AppTextStyles.technical
+                                : AppTextStyles.supporting)
+                            .copyWith(color: c.muted),
+                  ),
+                if (footer != null) ...[
+                  const SizedBox(height: AppSpacing.xxs),
+                  footer!,
+                ],
+              ],
             ),
       trailing:
           trailing ??

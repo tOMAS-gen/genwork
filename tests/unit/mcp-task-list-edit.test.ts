@@ -73,9 +73,15 @@ vi.mock("@/server/tasks", () => ({
 
 const { registerTaskTools } = await import("@/lib/mcp/tools/tasks");
 
+/** Lo que los tests miran de la respuesta de task.list. */
+type TaskListContent = {
+  tasks: { id: string; isContainer?: boolean }[];
+  summary: unknown;
+};
+
 type ToolHandler = (input: Record<string, unknown>) => Promise<{
   content: { type: string; text: string }[];
-  structuredContent?: Record<string, any>;
+  structuredContent?: TaskListContent;
   isError?: boolean;
 }>;
 
@@ -151,13 +157,13 @@ describe("task.list por groupId", () => {
     expect(result.isError).toBeUndefined();
     const { tasks, summary } = result.structuredContent!;
     expect(tasks).toHaveLength(4);
-    expect(tasks.find((t: any) => t.id === "t-padre")).toMatchObject({
+    expect(tasks.find((t) => t.id === "t-padre")).toMatchObject({
       isContainer: true,
       subtaskCount: 2,
       createdAt: new Date("2026-01-01T00:00:00Z"),
       updatedAt: new Date("2026-02-01T00:00:00Z"),
     });
-    expect(tasks.find((t: any) => t.id === "t-suelta").isContainer).toBe(false);
+    expect(tasks.find((t) => t.id === "t-suelta")?.isContainer).toBe(false);
     // El contenedor se lista (4) pero no suma: 3 cuentan, 2 pendientes, 1 hecha.
     expect(summary).toEqual({ listed: 4, containers: 1, total: 3, pending: 2, done: 1 });
     expect(result.content[1].text).toContain('"summary"');

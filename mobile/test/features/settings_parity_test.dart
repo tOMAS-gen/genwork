@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:genwork_mobile/shared/widgets/dashed_border.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -534,6 +535,21 @@ void main() {
   ) async {
     final f = Fixture();
     await mount(t, f, const CatalogSettingsScreen(kind: CatalogKind.labels));
+    // P28: punteado del alto del chip, con área táctil de 48 dp.
+    final addValue = find.byKey(const ValueKey('catalog_add_value_local'));
+    expect(t.getSize(addValue).height, greaterThanOrEqualTo(48));
+    expect(
+      t
+          .getSize(
+            find.descendant(of: addValue, matching: find.byType(DashedBorder)),
+          )
+          .height,
+      lessThan(40),
+    );
+    expect(
+      t.getSemantics(addValue),
+      isSemantics(label: '+ valor', isButton: true, hasTapAction: true),
+    );
     await tap(t, 'catalog_add_value_local');
     await enter(t, 'settings_field_name', 'Prioritario');
     await tap(t, 'color_#ef4444');

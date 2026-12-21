@@ -78,18 +78,26 @@ class _ReminderCalendarState extends ConsumerState<ReminderCalendar> {
                       });
                     }
                   },
-                  child: Text(
-                    toBeginningOfSentenceCase(
-                      DateFormat('MMMM y', 'es').format(_month),
-                    )!,
-                    style: AppTextStyles.dialogTitle.copyWith(color: c.text),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        toBeginningOfSentenceCase(
+                          DateFormat('MMMM y', 'es').format(_month),
+                        )!,
+                        style: AppTextStyles.dialogTitle.copyWith(
+                          color: c.text,
+                        ),
+                      ),
+                      if (count0 != null)
+                        Text(
+                          countLabel(count0, 'recordatorio', 'recordatorios'),
+                          style: AppTextStyles.body.copyWith(color: c.muted),
+                        ),
+                    ],
                   ),
                 ),
-                if (count0 != null)
-                  Text(
-                    countLabel(count0, 'recordatorio', 'recordatorios'),
-                    style: AppTextStyles.body.copyWith(color: c.muted),
-                  ),
               ],
             ),
           ),

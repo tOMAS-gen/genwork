@@ -8,7 +8,6 @@ import '../../core/theme/gen_colors.dart';
 import '../../core/util/format.dart';
 import '../../data/models/work.dart';
 import '../../shared/widgets/color_dot.dart';
-import '../../shared/widgets/dashed_border.dart';
 import '../../shared/widgets/entity_header.dart';
 import '../../shared/widgets/workspace_panel.dart';
 import 'works_dashboard.dart';
@@ -201,53 +200,70 @@ class _WorkSummaryPanelState extends State<WorkSummaryPanel> {
             ),
           ),
           // Fecha límite debajo del avance, como `.work-due-summary`:
-          // selector punteado, "×" para quitarla y la urgencia.
+          // selector con contorno de campo, "×" para quitarla y la urgencia a
+          // la derecha (P07).
           section(
             'Fecha límite',
+            // Si la urgencia no entra al lado (pantalla angosta o texto grande),
+            // baja a su propio renglón en vez de partirse.
             Wrap(
+              alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: AppSpacing.xs,
               runSpacing: AppSpacing.xxs,
               children: [
-                DashedBorder(
-                  color: c.outline,
-                  child: InkWell(
-                    key: const ValueKey('work_due_pick'),
-                    onTap: widget.onPickDue,
-                    borderRadius: AppGeometry.control,
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.sm),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            AppIcons.calendarToday,
-                            size: AppIconSizes.compact,
-                            color: c.text,
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border.all(color: c.control),
+                        borderRadius: AppGeometry.control,
+                      ),
+                      child: InkWell(
+                        key: const ValueKey('work_due_pick'),
+                        onTap: widget.onPickDue,
+                        borderRadius: AppGeometry.control,
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.sm),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                AppIcons.calendarToday,
+                                size: AppIconSizes.compact,
+                                color: c.text,
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Text(
+                                work.dueDate == null
+                                    ? 'Sin fecha'
+                                    : formatDueDate(work.dueDate!),
+                                style: AppTextStyles.technical.copyWith(
+                                  color: c.text,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: AppSpacing.xs),
-                          Text(
-                            work.dueDate == null
-                                ? 'Sin fecha'
-                                : formatDueDate(work.dueDate!),
-                            style: AppTextStyles.body.copyWith(color: c.text),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                    if (work.dueDate != null && widget.onClearDue != null)
+                      IconButton(
+                        key: const ValueKey('work_due_clear'),
+                        tooltip: 'Quitar fecha límite',
+                        onPressed: widget.onClearDue,
+                        icon: Icon(
+                          AppIcons.close,
+                          size: AppIconSizes.compact,
+                          color: c.muted,
+                        ),
+                      ),
+                  ],
                 ),
-                if (work.dueDate != null && widget.onClearDue != null)
-                  IconButton(
-                    key: const ValueKey('work_due_clear'),
-                    tooltip: 'Quitar fecha límite',
-                    onPressed: widget.onClearDue,
-                    icon: Icon(
-                      AppIcons.close,
-                      size: AppIconSizes.compact,
-                      color: c.muted,
-                    ),
-                  ),
                 if (due != null)
                   Text(
                     due.label,

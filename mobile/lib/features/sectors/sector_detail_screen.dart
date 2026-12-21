@@ -176,7 +176,11 @@ class _SectorDetailScreenState extends ConsumerState<SectorDetailScreen> {
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
                         SliverPadding(
-                          padding: AppSpace.page.copyWith(bottom: 0),
+                          // El área táctil de 48 dp de la miga ya deja el aire.
+                          padding: AppSpace.page.copyWith(
+                            top: AppSpacing.xxs,
+                            bottom: 0,
+                          ),
                           sliver: SliverToBoxAdapter(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -185,7 +189,6 @@ class _SectorDetailScreenState extends ConsumerState<SectorDetailScreen> {
                                   rootLabel: 'Sectores',
                                   onRoot: () => context.go(Routes.sectors),
                                 ),
-                                const SizedBox(height: AppSpace.md),
                                 SectorSummaryPanel(board: b, menu: menu),
                                 const SizedBox(height: AppSpace.md),
                               ],
@@ -247,31 +250,62 @@ class _SectorDetailScreenState extends ConsumerState<SectorDetailScreen> {
                                           ],
                                         ),
                                         const SizedBox(height: AppSpacing.sm),
-                                        SingleChildScrollView(
-                                          scrollDirection: Axis.horizontal,
-                                          child: SegmentedButton<bool?>(
-                                            key: const ValueKey(
-                                              'sector_filter',
-                                            ),
-                                            segments: const [
-                                              ButtonSegment(
-                                                value: false,
-                                                label: Text('Pendientes'),
+                                        // A todo el ancho de la card (P12). Si los
+                                        // rótulos no entran, se desplaza en vez de
+                                        // partirlos.
+                                        LayoutBuilder(
+                                          builder: (context, box) =>
+                                              SingleChildScrollView(
+                                                scrollDirection:
+                                                    Axis.horizontal,
+                                                child: ConstrainedBox(
+                                                  constraints: BoxConstraints(
+                                                    minWidth: box.maxWidth,
+                                                  ),
+                                                  child: IntrinsicWidth(
+                                                    child: SegmentedButton<bool?>(
+                                                      key: const ValueKey(
+                                                        'sector_filter',
+                                                      ),
+                                                      expandedInsets:
+                                                          EdgeInsets.zero,
+                                                      style: const ButtonStyle(
+                                                        padding:
+                                                            WidgetStatePropertyAll(
+                                                              EdgeInsets.symmetric(
+                                                                horizontal:
+                                                                    AppSpacing
+                                                                        .xs,
+                                                              ),
+                                                            ),
+                                                      ),
+                                                      segments: const [
+                                                        ButtonSegment(
+                                                          value: false,
+                                                          label: Text(
+                                                            'Pendientes',
+                                                          ),
+                                                        ),
+                                                        ButtonSegment(
+                                                          value: true,
+                                                          label: Text('Hechas'),
+                                                        ),
+                                                        ButtonSegment(
+                                                          value: null,
+                                                          label: Text('Todas'),
+                                                        ),
+                                                      ],
+                                                      showSelectedIcon: false,
+                                                      selected: {_done},
+                                                      onSelectionChanged: (s) =>
+                                                          setState(
+                                                            () =>
+                                                                _done = s.first,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                ),
                                               ),
-                                              ButtonSegment(
-                                                value: true,
-                                                label: Text('Hechas'),
-                                              ),
-                                              ButtonSegment(
-                                                value: null,
-                                                label: Text('Todas'),
-                                              ),
-                                            ],
-                                            showSelectedIcon: false,
-                                            selected: {_done},
-                                            onSelectionChanged: (s) =>
-                                                setState(() => _done = s.first),
-                                          ),
                                         ),
                                         const SizedBox(height: AppSpacing.sm),
                                       ],

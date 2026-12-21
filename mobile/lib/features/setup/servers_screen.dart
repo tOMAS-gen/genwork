@@ -14,6 +14,7 @@ import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/theme/gen_colors.dart';
 import '../../shared/widgets/action_confirmation_dialog.dart';
+import '../../shared/widgets/brand_name.dart';
 import '../../shared/widgets/row_actions_menu.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/workspace_panel.dart';
@@ -235,6 +236,12 @@ class _ServersScreenState extends ConsumerState<ServersScreen> {
             ? null
             : AppSpace.gutter,
         title: const Text('Servidores'),
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(right: AppSpace.gutter),
+            child: Center(child: BrandName(size: 16)),
+          ),
+        ],
       ),
       body: SafeArea(
         child: ListView(

@@ -86,7 +86,8 @@ void main() {
 
     final violations = <String>[];
     for (final file in files) {
-      final path = file.path;
+      // En Windows el separador es la barra invertida; las excepciones usan /.
+      final path = file.path.replaceAll(r'\', '/');
       final source = _withoutComments(file.readAsStringSync());
       for (final rule in _rules) {
         if (rule.allow.contains(path)) continue;

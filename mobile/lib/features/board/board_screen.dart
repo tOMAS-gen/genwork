@@ -138,58 +138,68 @@ class _SectorCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: AppSpacing.xs),
+                          // Una sola cifra de pendientes y el porcentaje en
+                          // el renglón del nombre (P10-M4, P35-M3). Si no
+                          // entran al lado, bajan: el nombre no se recorta.
                           Expanded(
-                            child: Text(
-                              column.sector.name,
-                              style: AppTextStyles.cardTitle.copyWith(
-                                color: c.text,
-                              ),
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: AppSpacing.xs,
+                              children: [
+                                Text(
+                                  column.sector.name,
+                                  style: AppTextStyles.cardTitle.copyWith(
+                                    color: c.text,
+                                  ),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        column.tasks.isEmpty
+                                            ? 'Sin tareas asignadas'
+                                            : progress.total == 0
+                                            ? 'Avance en las subtareas'
+                                            : countLabel(
+                                                progress.pending,
+                                                'pendiente',
+                                                'pendientes',
+                                              ),
+                                        key: ValueKey(
+                                          'board_pending_${column.sector.id}',
+                                        ),
+                                        style: AppTextStyles.supporting
+                                            .copyWith(color: c.muted),
+                                      ),
+                                    ),
+                                    if (progress.total > 0) ...[
+                                      const SizedBox(width: AppSpacing.xs),
+                                      Text(
+                                        '${(progress.ratio * 100).round()}%',
+                                        style: AppTextStyles.technical.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          color: c.text,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(width: AppSpacing.xs),
-                          if (!readOnly)
+                          if (!readOnly) ...[
+                            const SizedBox(width: AppSpacing.xxs),
                             Icon(
                               AppIcons.chevronRight,
                               size: AppIconSizes.field,
                               color: c.muted,
                             ),
-                        ],
-                      ),
-                      // Una sola cifra de pendientes y el porcentaje, sin
-                      // contador aparte (P35-M3).
-                      const SizedBox(height: AppSpacing.xs),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              column.tasks.isEmpty
-                                  ? 'Sin tareas asignadas'
-                                  : progress.total == 0
-                                  ? 'Avance en las subtareas'
-                                  : countLabel(
-                                      progress.pending,
-                                      'pendiente',
-                                      'pendientes',
-                                    ),
-                              key: ValueKey(
-                                'board_pending_${column.sector.id}',
-                              ),
-                              style: AppTextStyles.supporting.copyWith(
-                                color: c.muted,
-                              ),
-                            ),
-                          ),
-                          if (progress.total > 0)
-                            Text(
-                              '${(progress.ratio * 100).round()}%',
-                              style: AppTextStyles.technical.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: c.text,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: AppSpacing.xs),
@@ -285,7 +295,7 @@ class _TaskRow extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.hairline),
             child: StatusRing(
-              color: colorFromHex(task.status.color),
+              color: boardRingColor(task, c),
               progress: task.isContainer
                   ? task.subtaskDone / task.subtaskCount
                   : null,
@@ -297,20 +307,16 @@ class _TaskRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (task.parentId != null)
-                  Container(
-                    padding: const EdgeInsets.only(left: AppSpacing.xs),
-                    decoration: BoxDecoration(
-                      border: Border(left: BorderSide(color: c.border)),
-                    ),
-                    child: Text(
-                      'Subtarea de: ${task.parentText ?? 'Tarea principal'}',
-                      style: supporting,
-                    ),
+                  Text(
+                    'Subtarea de: ${task.parentText ?? 'Tarea principal'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: supporting,
                   ),
                 Text(
                   task.text,
                   style: AppTextStyles.body.copyWith(
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     color: c.text,
                   ),
                 ),
@@ -332,6 +338,15 @@ class _TaskRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Color del anillo (P10-M3, DESIGN): en curso en la marca, pendiente neutro.
+/// Un estado propio del sector conserva su color.
+Color boardRingColor(BoardTask task, GenColors c) {
+  final name = task.status.name.toLowerCase();
+  if (task.isContainer || name.contains('curso')) return c.brand;
+  if (name.contains('pendiente')) return c.control;
+  return colorFromHex(task.status.color);
 }
 
 /// Anillo de estado de 16 dp (P10-M3): el contorno en el color del estado y,
