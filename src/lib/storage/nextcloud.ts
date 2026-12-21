@@ -23,6 +23,7 @@ import type {
 } from "./provider";
 import { folderSegment, sanitizeSegment } from "./paths";
 import { storageRootName } from "./root";
+import { isSafeProviderPath } from "./safeInput";
 
 const SHARE_TYPE_USER = 0;
 const SHARE_TYPE_GROUP = 1;
@@ -56,6 +57,24 @@ export class StorageNotFoundError extends Error {
   }
 }
 
+/** Cliente WebDAV que rechaza, en cualquier operación, rutas que no sean canónicas. */
+function guardPaths(client: WebDAVClient): WebDAVClient {
+  return new Proxy(client, {
+    get(target, prop) {
+      const member: unknown = Reflect.get(target, prop);
+      if (typeof member !== "function") return member;
+      return (...args: unknown[]) => {
+        // Todas reciben la ruta primero; `moveFile`, además, el destino.
+        const paths = prop === "moveFile" ? args.slice(0, 2) : args.slice(0, 1);
+        if (paths.some((p) => typeof p === "string" && !isSafeProviderPath(p))) {
+          throw new Error("Ruta de almacenamiento inválida");
+        }
+        return member.apply(target, args);
+      };
+    },
+  });
+}
+
 export class NextcloudProvider implements StorageProvider {
   private dav: WebDAVClient;
   /**
@@ -69,10 +88,12 @@ export class NextcloudProvider implements StorageProvider {
   constructor(private cfg: NextcloudConfig) {
     this.authUser = cfg.userCredential?.nextcloudLoginName ?? cfg.adminUser;
     this.authPassword = cfg.userCredential?.nextcloudAppPassword ?? cfg.adminPassword;
-    this.dav = createClient(`${cfg.url.replace(/\/$/, "")}/remote.php/dav/files/${this.authUser}`, {
-      username: this.authUser,
-      password: this.authPassword,
-    });
+    this.dav = guardPaths(
+      createClient(`${cfg.url.replace(/\/$/, "")}/remote.php/dav/files/${this.authUser}`, {
+        username: this.authUser,
+        password: this.authPassword,
+      }),
+    );
   }
 
   private async ocs(

@@ -15,7 +15,7 @@ export async function resolveUploadTarget(
   userId: string,
   workId: string,
   clientPath: string | null | undefined,
-): Promise<{ storage: StorageProvider; folderPath: string }> {
+): Promise<{ storage: StorageProvider; folderPath: string; rootPath: string }> {
   const { work } = await assertWorkAccess(userId, workId, "operate");
   if (!work.nextcloudFolderPath) {
     throw conflict("La carpeta del proyecto todavía no está lista; reintentá en unos segundos");
@@ -23,7 +23,7 @@ export async function resolveUploadTarget(
   const storage = await getStorageProvider();
   if (!storage) throw new ApiError(404, "STORAGE_UNAVAILABLE", "Almacenamiento no configurado");
   const folderPath = await resolveWorkPath(storage, work.nextcloudFolderPath, clientPath);
-  return { storage, folderPath };
+  return { storage, folderPath, rootPath: work.nextcloudFolderPath };
 }
 
 /** Nombre de archivo recibido del cliente, validado. */

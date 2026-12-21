@@ -6,7 +6,7 @@ import { getUserContext } from "@/server/user-context";
 import { access } from "@/lib/domain/permissions";
 import { getStorageProvider } from "@/lib/storage";
 import { emit } from "@/server/events";
-import { assertSafeName } from "@/lib/storage/access-check";
+import { assertSafeName, toClientPath } from "@/lib/storage/access-check";
 
 /** Subida de adjuntos a la carpeta del trabajo en la mini nube (FR-029). */
 export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
@@ -63,5 +63,8 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { p
     },
   });
   emit({ type: "work-changed", workId: id });
-  return NextResponse.json(attachment, { status: 201 });
+  return NextResponse.json(
+    { ...attachment, nextcloudPath: toClientPath(work.nextcloudFolderPath, attachment.nextcloudPath) },
+    { status: 201 },
+  );
 });

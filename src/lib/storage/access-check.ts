@@ -151,6 +151,18 @@ export function confineWorkPath(rootFolderPath: string, clientPath: string | nul
 }
 
 /**
+ * Ruta del proveedor → ruta relativa a la carpeta del trabajo, la que usan los
+ * clientes. Los IDs opacos (Drive) quedan igual.
+ */
+export function toClientPath(rootFolderPath: string, providerPath: string): string {
+  const root = rootFolderPath.replace(/\/+$/, "");
+  if (providerPath === root) return "";
+  if (providerPath.startsWith(`${root}/`)) return providerPath.slice(root.length + 1);
+  // Una ruta fuera de la raíz no se expone: solo el nombre.
+  return providerPath.slice(providerPath.lastIndexOf("/") + 1);
+}
+
+/**
  * Igual que `confineWorkPath`, pero delegando en el proveedor cuando sus
  * "paths" no son rutas (Google Drive: IDs opacos). El proveedor valida que el
  * elemento esté dentro de la carpeta del trabajo (FR-007) y sus códigos de

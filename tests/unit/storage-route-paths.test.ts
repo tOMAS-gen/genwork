@@ -11,6 +11,7 @@ import type { GlobalRole, UserContext } from "@/lib/domain/permissions";
 import { NextcloudProvider } from "@/lib/storage/nextcloud";
 import { GoogleDriveProvider } from "@/lib/storage/gdrive";
 import type { StorageProvider } from "@/lib/storage/provider";
+import { isSafeName, isSafeRelativePath } from "@/lib/storage/safeInput";
 
 const mocks = vi.hoisted(() => ({
   getStorageProvider: vi.fn(),
@@ -20,6 +21,8 @@ const mocks = vi.hoisted(() => ({
     getDirectoryContents: vi.fn(),
   },
   fetch: vi.fn(),
+  shareFindMany: vi.fn(async (): Promise<unknown[]> => []),
+  attachmentCreate: vi.fn(),
 }));
 
 vi.mock("webdav", () => ({ createClient: vi.fn(() => mocks.dav) }));
@@ -46,8 +49,8 @@ vi.mock("@/server/user-context", () => ({
 vi.mock("@/lib/db/client", () => ({
   prisma: {
     work: { findUnique: (...args: unknown[]) => mocks.workFindUnique(...args) },
-    fileShare: { findMany: vi.fn(async () => []), create: vi.fn(async () => ({ id: "share-1", mode: "LINK" })) },
-    attachment: { create: vi.fn() },
+    fileShare: { findMany: mocks.shareFindMany, update: vi.fn(), create: vi.fn(async () => ({ id: "share-1", mode: "LINK" })) },
+    attachment: { create: mocks.attachmentCreate },
   },
 }));
 vi.mock("@/lib/storage", () => ({
@@ -129,9 +132,12 @@ const BAD_PATHS = [
   "planos\0",
   "planos%00",
   ".\t./otro",
+  "..__PATH_SEPARATOR_POSIX__otro",
+  "a__PATH_SEPARATOR_WINDOWS__..",
+  "..__PATH_SEPARATOR_POSIX/otro",
 ];
 
-const BAD_NAMES = ["..", ".", "../otro", "a/b", "a\\b", "%2e%2e", "%2e%2e%2fotro", "a\0b"];
+const BAD_NAMES = ["..", ".", "../otro", "a/b", "a\\b", "%2e%2e", "%2e%2e%2fotro", "a\0b", "..__PATH_SEPARATOR_POSIX__b"];
 
 const PROVIDER_OPS = [
   "listShallow",
@@ -296,6 +302,54 @@ describe("Nextcloud — las rutas anidadas normales siguen funcionando", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Disposition")).toContain('filename="10-2026.pdf"');
+  });
+});
+
+it("un texto que no es Unicode válido no sirve como ruta ni como nombre", () => {
+  expect(isSafeRelativePath("a/\ud800")).toBe(false);
+  expect(isSafeName("a\ud800")).toBe(false);
+  expect(isSafeName("informe 😀.pdf")).toBe(true);
+});
+
+describe("Nextcloud — el proveedor no manda rutas no canónicas", () => {
+  const provider = BACKENDS[0]!.create();
+
+  it.each(["/G/V/../OTRO", "/G/V/..__PATH_SEPARATOR_POSIX__OTRO"])("%s", async (path) => {
+    await expect(provider.listShallow(path)).rejects.toThrow("inválida");
+    await expect(provider.deleteFolder(path)).rejects.toThrow("inválida");
+    await expect(provider.createFolder({ folderPath: path, name: "x" })).rejects.toThrow("inválida");
+    expect(mocks.dav.exists).not.toHaveBeenCalled();
+  });
+});
+
+describe("Las respuestas llevan rutas relativas al proyecto", () => {
+  const { root, create } = BACKENDS[0]!;
+
+  beforeEach(() => {
+    useWork(root);
+    const { provider } = spied(create());
+    vi.mocked(provider.createFolder).mockResolvedValue({ path: `${root}/planos/nueva` });
+    vi.mocked(provider.rename).mockResolvedValue({ path: `${root}/planos/b.pdf` });
+    vi.mocked(provider.upload).mockResolvedValue({ filePath: `${root}/planos/a.txt` });
+    mocks.getStorageProvider.mockResolvedValue(provider);
+    mocks.shareFindMany.mockResolvedValue([{ id: "s1", path: `${root}/planos/a.pdf` }]);
+    mocks.attachmentCreate.mockResolvedValue({ id: "att-1", nextcloudPath: `${root}/a.txt` });
+  });
+
+  it.each<[string, () => Promise<Response>, unknown]>([
+    ["folder", () => folder(json("POST", { path: "planos", name: "nueva" }), params), { path: "planos/nueva" }],
+    ["rename", () => base.PATCH(json("PATCH", { path: "planos/a.pdf", newName: "b.pdf" }), params), { path: "planos/b.pdf" }],
+    ["upload", () => upload(form("a.txt", "planos"), params), { uploaded: [{ path: "planos/a.txt" }] }],
+    ["upload-stream", () => stream(raw("a.txt", "planos"), params), { path: "planos/a.txt" }],
+    ["share", () => share.GET(new Request(`${URL_BASE}/share?path=planos/a.pdf`), params), { shares: [{ path: "planos/a.pdf" }] }],
+    ["attachments", () => attach(form("a.txt"), params), { id: "att-1", nextcloudPath: "a.txt" }],
+  ])("%s", async (_name, call, expected) => {
+    const res = await call();
+    const body = await res.json();
+
+    expect(res.ok).toBe(true);
+    expect(body).toMatchObject(expected as object);
+    expect(JSON.stringify(body)).not.toContain(root);
   });
 });
 

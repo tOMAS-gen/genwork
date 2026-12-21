@@ -10,7 +10,7 @@ Crea una carpeta (FR-001).
 
 Body: `{ path: string (carpeta padre, "" = raíz del proyecto), name: string }`
 
-- 201 → `{ path: string (path completo de la carpeta creada) }`
+- 201 → `{ path: string (path de la carpeta creada, relativo a la carpeta del proyecto; en Drive, su ID) }`
 - 400 `INVALID_NAME` — nombre con caracteres inválidos o vacío
 - 400 `INVALID_PATH` — `path` intenta escapar la carpeta del proyecto (FR-007)
 - 409 `ALREADY_EXISTS` — ya existe una carpeta/archivo con ese nombre en ese nivel

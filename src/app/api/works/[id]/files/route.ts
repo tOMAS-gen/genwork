@@ -6,7 +6,7 @@ import { getUserContext } from "@/server/user-context";
 import { access } from "@/lib/domain/permissions";
 import { getStorageProvider } from "@/lib/storage";
 import { NextcloudProvider } from "@/lib/storage/nextcloud";
-import { assertSafeName, assertWorkAccess, canEnableWorkFolder, resolveWorkPath } from "@/lib/storage/access-check";
+import { assertSafeName, assertWorkAccess, canEnableWorkFolder, resolveWorkPath, toClientPath } from "@/lib/storage/access-check";
 import { StorageIdentityMissingError } from "@/lib/storage/identity";
 import { SNAPSHOT_FOLDER } from "@/lib/domain/archive/snapshot";
 import { emit } from "@/server/events";
@@ -82,7 +82,7 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (req, { pa
       .filter((f) => target || work.status === "ARCHIVED" || f.name !== SNAPSHOT_FOLDER)
       .map((f) => ({
         ...f,
-        path: f.path.startsWith(basePath) ? f.path.slice(basePath.length + 1) : f.path,
+        path: toClientPath(basePath, f.path),
       }));
     let nextcloudUrl: string | null = null;
     if (storage instanceof NextcloudProvider) {
@@ -227,7 +227,7 @@ export const PATCH = withApi<{ params: Promise<{ id: string }> }>(async (req, { 
     const { path } = await storage.rename({ path: fullPath, newName });
     await rebaseFileShares(id, fullPath, path);
     emit({ type: "work-changed", workId: id });
-    return NextResponse.json({ path });
+    return NextResponse.json({ path: toClientPath(work.nextcloudFolderPath, path) });
   } catch (err) {
     const code = (err as { code?: string } | null)?.code;
     if (code === "ALREADY_EXISTS") {
