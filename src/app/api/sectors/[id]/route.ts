@@ -7,9 +7,9 @@ import { emit } from "@/server/events";
 import { isValidHex, normalizeHex } from "@/lib/domain/colors/colorConvert";
 
 async function getSectorWithOperate(id: string) {
+  await requireSuperAdmin();
   const sector = await prisma.sector.findUnique({ where: { id } });
   if (!sector) throw notFound();
-  await requireSuperAdmin();
   return sector;
 }
 

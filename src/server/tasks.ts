@@ -18,9 +18,11 @@ import {
 } from "@/lib/domain/tasks/statusResolution";
 import { deriveParentStatusId } from "@/lib/domain/tasks/parentStatus";
 import {
+  access,
   accessSector,
   canAddress,
   canToggle,
+  taskAccess,
   type Scope,
   type SectorRef,
   type TaskRef,
@@ -218,7 +220,9 @@ function scopeWithPublic(entity: {
  * del MCP) pueda armar el TaskRef sin cargar el objetivo.
  */
 export async function toTaskRef(
-  task: Pick<TaskWithLinks, "workId" | "sectorId" | "links">,
+  task: Pick<TaskWithLinks, "workId" | "sectorId"> & {
+    links: Pick<TaskWithLinks["links"][number], "type" | "targetType" | "sectorId" | "userId">[];
+  },
 ): Promise<TaskRef> {
   const work = task.workId
     ? await prisma.work.findUnique({ where: { id: task.workId }, include: { group: true } })
@@ -304,7 +308,10 @@ export async function resolveTask(ctx: UserContext, input: ResolveInput): Promis
   if (input.contextSectorId && !contextSector) throw notFound("Sector no encontrado");
 
   const contextWork = input.contextWorkId
-    ? await prisma.work.findUnique({ where: { id: input.contextWorkId } })
+    ? await prisma.work.findUnique({
+        where: { id: input.contextWorkId },
+        include: { group: { select: { publicRead: true } } },
+      })
     : null;
   if (input.contextWorkId && !contextWork) throw notFound("Trabajo no encontrado");
 
@@ -338,7 +345,14 @@ export async function resolveTask(ctx: UserContext, input: ResolveInput): Promis
       },
     });
     const target = matchByTag(workName, candidates, (w) => w.name);
-    if (!target) {
+    // Un proyecto que no se ve responde igual que uno inexistente. El propio de
+    // la tarea no es secreto para quien la edita: sigue dando el 403 de abajo.
+    // Los candidatos comparten el ámbito del contexto: alcanza con evaluar ese.
+    const hidden =
+      contextWork !== null &&
+      target?.id !== contextWork.id &&
+      access(ctx, scopeWithPublic(contextWork)) === "none";
+    if (!target || hidden) {
       unresolved.push({ symbol: "/", name: workName });
     } else if (!canAddress(ctx, scopeOf(target))) {
       throw forbidden(`No podés direccionar tareas hacia "${target.name}"`);
@@ -559,8 +573,12 @@ export async function setTaskParent(
   if (nextParentId) {
     if (nextParentId === task.id) throw badRequest("Una tarea no puede colgar de sí misma");
 
-    const parent = await prisma.task.findUnique({ where: { id: nextParentId } });
+    const parent = await prisma.task.findUnique({ where: { id: nextParentId }, include: { links: true } });
     if (!parent) throw notFound("Tarea padre no encontrada");
+    // El padre también cambia (espejo de estado): hay que verlo y operarlo.
+    const parentRef = await toTaskRef(parent);
+    if (taskAccess(ctx, parentRef) === "none") throw notFound("Tarea padre no encontrada");
+    if (!canToggle(ctx, parentRef)) throw forbidden();
 
     // Un solo nivel de anidado: el destino no puede ser a su vez una subtarea.
     if (parent.parentId) throw badRequest("Una subtarea no puede tener subtareas");

@@ -40,7 +40,7 @@ export const PATCH = withApi<{ params: Promise<{ id: string }> }>(async (req, { 
 
   if (name !== undefined) {
     const dup = await prisma.projectStage.findFirst({
-      where: { groupId: stage.groupId, name, id: { not: id } },
+      where: { groupId: stage.groupId, ownerId: stage.ownerId, name, id: { not: id } },
     });
     if (dup) throw conflict(`Ya existe un estado llamado "${name}" en este grupo`);
   }

@@ -125,6 +125,8 @@ vi.mock("@/server/tasks", async (importOriginal) => {
 
 vi.mock("@/lib/db/client", () => ({
   prisma: {
+    // `setTaskParent` arma el TaskRef del padre nuevo para chequear permisos.
+    sector: { findMany: vi.fn(async () => []) },
     // objetivos: lo lee `requireWorkAccess` cuando la tarea cambia de objetivo.
     work: {
       findUnique: vi.fn(async ({ where: { id } }: { where: { id: string } }) =>
