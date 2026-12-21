@@ -66,7 +66,11 @@ La guía de tareas está en `docs/web-mobile-implementation-guide.md`.
 
 ## Desarrollo
 
-Requisitos: Flutter 3.44+, Android SDK; para iOS, Xcode completo.
+Requisitos: Flutter 3.47.9, Android SDK; para iOS, Xcode completo.
+
+`pubspec.lock` está resuelto con Flutter 3.47.9. Con la 3.44 también resuelve y
+analiza, pero `flutter pub get` cambia en el lock las versiones que fija el SDK
+(`intl`, `matcher`, `meta`, `test_api`, `vector_math`): no subas ese cambio.
 
 ```sh
 cd mobile
