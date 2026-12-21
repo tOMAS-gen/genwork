@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -342,7 +344,15 @@ Future<void> drawer(WidgetTester t, String key) async {
 }
 
 void main() {
-  setUpAll(() => initializeDateFormatting('es'));
+  setUpAll(() async {
+    await initializeDateFormatting('es');
+    // Fuentes reales: el encabezado del tablero decide el renglón por ancho.
+    for (final name in ['Montserrat', 'RobotoMono']) {
+      await (FontLoader(
+        name,
+      )..addFont(rootBundle.load('assets/fonts/$name.ttf'))).load();
+    }
+  });
   test(
     'progreso del panorama excluye contenedoras y deduplica entre sectores',
     () {
@@ -438,6 +448,26 @@ void main() {
       expect(find.text('Diseño'), findsWidgets);
     },
   );
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('nombre de sector largo entero, cifras debajo (x$scale)', (
+      t,
+    ) async {
+      const name = 'Impresión y terminaciones';
+      final f = Fixture();
+      (f.columns.first['sector'] as Map)['name'] = name;
+      await mount(t, f, scale: scale);
+      expect(t.takeException(), isNull);
+      final title = find.descendant(
+        of: find.byKey(const ValueKey('board_open_sector_s')),
+        matching: find.text(name),
+      );
+      expect(t.renderObject<RenderParagraph>(title).didExceedMaxLines, isFalse);
+      expect(
+        t.getTopLeft(find.byKey(const ValueKey('board_pending_s'))).dy,
+        greaterThanOrEqualTo(t.getBottomLeft(title).dy),
+      );
+    });
+  }
   testWidgets('borrar sector desde panorama no deja un detalle obsoleto', (
     t,
   ) async {
@@ -482,10 +512,7 @@ void main() {
         ),
         findsNothing,
       );
-      expect(
-        find.byKey(const ValueKey('board_pending_s')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('board_pending_s')), findsOneWidget);
       // Card por sector con acento, conteo y avance.
       final card = find.byKey(const ValueKey('board_sector_s'));
       expect(card, findsOneWidget);

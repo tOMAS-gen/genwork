@@ -138,58 +138,60 @@ class _SectorCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: AppSpacing.xs),
-                          Expanded(
-                            child: Text(
-                              column.sector.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.cardTitle.copyWith(
-                                color: c.text,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.xs),
                           // Una sola cifra de pendientes y el porcentaje en
-                          // el renglón del nombre (P10-M4, P35-M3).
-                          // Acotado: el nombre conserva el resto y las cifras
-                          // quedan contra el borde derecho.
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: MediaQuery.sizeOf(context).width * .4,
-                            ),
-                            child: Text(
-                              column.tasks.isEmpty
-                                  ? 'Sin tareas asignadas'
-                                  : progress.total == 0
-                                  ? 'Avance en las subtareas'
-                                  : countLabel(
-                                      progress.pending,
-                                      'pendiente',
-                                      'pendientes',
+                          // el renglón del nombre (P10-M4, P35-M3). Si no
+                          // entran al lado, bajan: el nombre no se recorta.
+                          Expanded(
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: AppSpacing.xs,
+                              children: [
+                                Text(
+                                  column.sector.name,
+                                  style: AppTextStyles.cardTitle.copyWith(
+                                    color: c.text,
+                                  ),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        column.tasks.isEmpty
+                                            ? 'Sin tareas asignadas'
+                                            : progress.total == 0
+                                            ? 'Avance en las subtareas'
+                                            : countLabel(
+                                                progress.pending,
+                                                'pendiente',
+                                                'pendientes',
+                                              ),
+                                        key: ValueKey(
+                                          'board_pending_${column.sector.id}',
+                                        ),
+                                        style: AppTextStyles.supporting
+                                            .copyWith(color: c.muted),
+                                      ),
                                     ),
-                              key: ValueKey(
-                                'board_pending_${column.sector.id}',
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.supporting.copyWith(
-                                color: c.muted,
-                              ),
+                                    if (progress.total > 0) ...[
+                                      const SizedBox(width: AppSpacing.xs),
+                                      Text(
+                                        '${(progress.ratio * 100).round()}%',
+                                        style: AppTextStyles.technical.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          color: c.text,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
-                          if (progress.total > 0) ...[
-                            const SizedBox(width: AppSpacing.xs),
-                            Text(
-                              '${(progress.ratio * 100).round()}%',
-                              style: AppTextStyles.technical.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: c.text,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ],
                           if (!readOnly) ...[
                             const SizedBox(width: AppSpacing.xxs),
                             Icon(
