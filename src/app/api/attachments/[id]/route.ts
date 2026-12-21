@@ -8,6 +8,9 @@ import { getStorageProvider } from "@/lib/storage";
 import { Readable } from "node:stream";
 import { contentDisposition } from "@/lib/http/contentDisposition";
 
+/** Tipos que se muestran embebidos (imágenes de la documentación); el resto se descarga. */
+const INLINE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
 /** Proxy de lectura de archivos desde la mini nube. */
 export const GET = withApi<{ params: Promise<{ id: string }> }>(async (_req, { params }) => {
   const session = await requireInternal();
@@ -36,10 +39,15 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (_req, { p
   }
   const stream = await storage.read(attachment.nextcloudPath);
 
+  // El tipo guardado lo declaró quien subió el archivo: solo se usa si está en la lista.
+  const mimeType = attachment.mimeType.split(";")[0].trim().toLowerCase();
+  const inline = INLINE_TYPES.has(mimeType);
+
   return new Response(Readable.toWeb(stream) as ReadableStream, {
     headers: {
-      "Content-Type": attachment.mimeType,
-      "Content-Disposition": contentDisposition("inline", attachment.fileName),
+      "Content-Type": inline ? mimeType : "application/octet-stream",
+      "Content-Disposition": contentDisposition(inline ? "inline" : "attachment", attachment.fileName),
+      "X-Content-Type-Options": "nosniff",
     },
   });
 });

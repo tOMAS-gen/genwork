@@ -3,6 +3,7 @@ import { z } from "zod";
 import { forbidden, withApi } from "@/server/api";
 import { requireWriter } from "@/server/guards";
 import { getUserContext } from "@/server/user-context";
+import { toPublicWork } from "@/lib/http/publicWork";
 import { canChangeWorkScope, changeWorkScope, scopeTargetGroups } from "@/server/workScope";
 import { requireWorkAccess } from "@/server/works";
 
@@ -25,5 +26,5 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { p
   const { groupId } = bodySchema.parse(await req.json());
   const ctx = await getUserContext(session.user.id);
   const { work, removedLabels } = await changeWorkScope(ctx, id, groupId);
-  return NextResponse.json({ ...work, removedLabels });
+  return NextResponse.json({ ...toPublicWork(work), removedLabels });
 });
