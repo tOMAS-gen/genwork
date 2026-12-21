@@ -1,5 +1,10 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { getProjectStatus, getDueDateUrgency } from "@/lib/domain/works/dashboardUtils";
+import {
+  getProjectStatus,
+  getDueDateUrgency,
+  matchesProjectFolder,
+  NO_PROJECT_FOLDER,
+} from "@/lib/domain/works/dashboardUtils";
 
 describe("getProjectStatus", () => {
   it("sin tareas (total 0) → pending", () => {
@@ -73,5 +78,24 @@ describe("getDueDateUrgency", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-29T10:00:00.000Z")); // 29/10 07:00 en Buenos Aires
     expect(getDueDateUrgency(new Date("2026-10-30T00:00:00.000Z"))).toEqual({ label: "1 día restante", short: "1 día", tone: "warning" });
+  });
+});
+
+describe("matchesProjectFolder (feature 063)", () => {
+  it("sin filtro → pasan todos, con o sin carpeta", () => {
+    expect(matchesProjectFolder("f1", "")).toBe(true);
+    expect(matchesProjectFolder(null, "")).toBe(true);
+  });
+
+  it("'Sin carpeta' → solo los proyectos sin carpeta", () => {
+    expect(matchesProjectFolder(null, NO_PROJECT_FOLDER)).toBe(true);
+    expect(matchesProjectFolder(undefined, NO_PROJECT_FOLDER)).toBe(true);
+    expect(matchesProjectFolder("f1", NO_PROJECT_FOLDER)).toBe(false);
+  });
+
+  it("una carpeta → solo los proyectos de esa carpeta", () => {
+    expect(matchesProjectFolder("f1", "f1")).toBe(true);
+    expect(matchesProjectFolder("f2", "f1")).toBe(false);
+    expect(matchesProjectFolder(null, "f1")).toBe(false);
   });
 });

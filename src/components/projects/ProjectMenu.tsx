@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Menu } from "@/components/ui/Menu";
 import { Dialog } from "@/components/ui/Dialog";
 import { RenameDialog } from "@/components/ui/RenameDialog";
-import { Archive, ArchiveRestore, Pencil, Trash2, Users } from "@/components/ui/icons";
+import { Archive, ArchiveRestore, Folder, Pencil, Trash2, Users } from "@/components/ui/icons";
 import { api } from "@/components/ui/useApi";
 import { useToast } from "@/components/ui/Toast";
 
@@ -17,6 +17,7 @@ export function ProjectMenu({
   onRenamed,
   groupId,
   canChangeScope = false,
+  onMoveToFolder,
 }: {
   workId: string;
   workName: string;
@@ -27,6 +28,8 @@ export function ProjectMenu({
   groupId?: string | null;
   /** Admin del ámbito: puede mover el proyecto a otro grupo o a su espacio personal. */
   canChangeScope?: boolean;
+  /** Feature 063: "Mover a carpeta…"; sin callback no se ofrece. */
+  onMoveToFolder?: () => void;
 }) {
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -111,6 +114,10 @@ export function ProjectMenu({
     }
   };
 
+  const moveItem = onMoveToFolder
+    ? [{ label: "Mover a carpeta…", icon: <Folder size={16} />, onSelect: onMoveToFolder }]
+    : [];
+
   // objetivos: "Guardar como plantilla" pasó al menú de cada objetivo (una
   // plantilla es UN objetivo); el proyecto entero ya no se guarda como plantilla.
   const items =
@@ -134,6 +141,7 @@ export function ProjectMenu({
                 },
               ]
             : []),
+          ...moveItem,
           {
             label: "Archivar",
             icon: <Archive size={16} />,
@@ -165,6 +173,7 @@ export function ProjectMenu({
                 },
               ]
             : []),
+          ...moveItem,
           {
             label: "Eliminar definitivamente…",
             icon: <Trash2 size={16} />,
@@ -253,7 +262,8 @@ export function ProjectMenu({
         </div>
         <p className="muted" style={{ margin: 0 }}>
           Lo verán los miembros del nuevo grupo y dejará de verse en el actual. Las etiquetas y la
-          etapa propias del ámbito anterior se quitan, y la carpeta de archivos se mueve.
+          etapa propias del ámbito anterior se quitan, y la carpeta de archivos se mueve. La carpeta
+          de proyectos se conserva solo si el destino tiene una con el mismo nombre.
         </p>
         {error && <p style={{ color: "var(--danger)", margin: 0 }}>{error}</p>}
         <div className="dialog-actions">

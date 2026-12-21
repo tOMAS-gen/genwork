@@ -10,6 +10,7 @@ const davMock = vi.hoisted(() => ({
   exists: vi.fn(),
   createDirectory: vi.fn(),
   moveFile: vi.fn(),
+  getDirectoryContents: vi.fn(),
 }));
 
 vi.mock("webdav", () => ({
@@ -34,6 +35,11 @@ function fakeFs(initial: string[] = []) {
   davMock.createDirectory.mockImplementation(async (p: string) => {
     paths.add(p);
   });
+  davMock.getDirectoryContents.mockImplementation(async (p: string) =>
+    [...paths]
+      .filter((path) => path.startsWith(`${p}/`) && !path.slice(p.length + 1).includes("/"))
+      .map((path) => ({ basename: path.split("/").pop(), filename: path, type: "directory", size: 0, lastmod: "" })),
+  );
   return paths;
 }
 
@@ -228,5 +234,116 @@ describe("writeArchiveSnapshot — datos del proyecto junto a sus archivos, sin 
       tasks: [expect.objectContaining({ displayText: "Hacer algo" })],
     });
     expect(json.archivedAt).toEqual(expect.any(String));
+  });
+});
+
+describe("NextcloudProvider — carpetas de proyectos (feature 063)", () => {
+  const scope = { groupName: "Ventas", storageGroupId: "gw-Ventas" };
+
+  it("createWorkFolder: {ámbito}/{CARPETA}/{proyecto}, compartida solo la del ámbito", async () => {
+    fakeFs();
+    const { folderPath } = await new NextcloudProvider(cfg).createWorkFolder({
+      scope,
+      workName: "INFORME_007",
+      projectFolderName: "Acme SA",
+    });
+
+    expect(folderPath).toBe("/GENWORK_GEN/VENTAS/ACME-SA/INFORME_007");
+    expect(shares().map((s) => s.path)).toEqual(["/GENWORK_GEN/VENTAS"]);
+  });
+
+  it("cambio de grupo: el destino incluye la carpeta de proyectos", async () => {
+    fakeFs(["/GENWORK_GEN/VIEJO/ACME/INFORME_007"]);
+
+    const { folderPath } = await new NextcloudProvider(cfg).moveWorkFolderToScope({
+      folderPath: "/GENWORK_GEN/VIEJO/ACME/INFORME_007",
+      scope,
+      projectFolderName: "Acme",
+    });
+
+    expect(folderPath).toBe("/GENWORK_GEN/VENTAS/ACME/INFORME_007");
+    expect(davMock.moveFile).toHaveBeenCalledWith("/GENWORK_GEN/VIEJO/ACME/INFORME_007", folderPath, {
+      overwrite: false,
+    });
+  });
+
+  describe("un move anterior terminó en la nube pero no se guardó la ruta", () => {
+    const tree = (work: string) => [
+      "/GENWORK_GEN",
+      "/GENWORK_GEN/_archivados",
+      "/GENWORK_GEN/VENTAS",
+      "/GENWORK_GEN/VENTAS/ACME",
+      "/GENWORK_GEN/VENTAS/OTRO_008",
+      work,
+    ];
+    const move = (projectFolderName: string | null) =>
+      new NextcloudProvider(cfg).moveWorkFolderToScope({
+        folderPath: "/GENWORK_GEN/VENTAS/INFORME_007",
+        scope,
+        projectFolderName,
+      });
+
+    it("mismo destino: toma la ruta nueva sin mover de nuevo", async () => {
+      fakeFs(tree("/GENWORK_GEN/VENTAS/ACME/INFORME_007"));
+
+      expect(await move("Acme")).toEqual({ folderPath: "/GENWORK_GEN/VENTAS/ACME/INFORME_007" });
+      expect(davMock.moveFile).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["otra carpeta", "Beta", "/GENWORK_GEN/VENTAS/BETA/INFORME_007"],
+      ["la ubicación original", null, "/GENWORK_GEN/VENTAS/INFORME_007"],
+    ])("el destino cambió a %s: la encuentra por su código y la mueve", async (_caso, folder, target) => {
+      fakeFs(tree("/GENWORK_GEN/VENTAS/ACME/INFORME_007"));
+
+      expect(await move(folder)).toEqual({ folderPath: target });
+      expect(davMock.moveFile).toHaveBeenCalledWith("/GENWORK_GEN/VENTAS/ACME/INFORME_007", target, {
+        overwrite: false,
+      });
+    });
+
+    it("no está en ningún lado: falla en vez de guardar una ruta inexistente", async () => {
+      fakeFs(tree("/GENWORK_GEN/VENTAS/ACME/AJENO_009"));
+
+      await expect(move("Beta")).rejects.toThrow("No se encontró la carpeta del proyecto");
+    });
+
+    it("archivar o renombrar también la encuentra", async () => {
+      fakeFs(tree("/GENWORK_GEN/VENTAS/ACME/INFORME_007"));
+      const to = "/GENWORK_GEN/_archivados/VENTAS/INFORME_007";
+
+      await new NextcloudProvider(cfg).moveFolder("/GENWORK_GEN/VENTAS/INFORME_007", to);
+
+      expect(davMock.moveFile).toHaveBeenCalledWith("/GENWORK_GEN/VENTAS/ACME/INFORME_007", to, { overwrite: false });
+    });
+
+    it.each([
+      ["no está en ningún lado", "/GENWORK_GEN/VENTAS/ACME/AJENO_009", []],
+      ["hay dos candidatas", "/GENWORK_GEN/VENTAS/ACME/INFORME_007", ["/GENWORK_GEN/VENTAS/ACME/INFORME_007-2"]],
+    ])("archivar o renombrar, %s: falla en vez de dar el movimiento por hecho", async (_caso, work, extra) => {
+      fakeFs([...tree(work), ...extra]);
+
+      await expect(
+        new NextcloudProvider(cfg).moveFolder(
+          "/GENWORK_GEN/VENTAS/INFORME_007",
+          "/GENWORK_GEN/_archivados/VENTAS/INFORME_007",
+        ),
+      ).rejects.toThrow("No se encontró la carpeta del proyecto");
+      expect(davMock.moveFile).not.toHaveBeenCalled();
+    });
+  });
+
+  it("proyecto archivado que cambia de carpeta: se queda dentro de _archivados", async () => {
+    fakeFs(["/GENWORK_GEN/_archivados/VENTAS/INFORME_007"]);
+
+    const { folderPath } = await new NextcloudProvider(cfg).moveWorkFolderToScope({
+      folderPath: "/GENWORK_GEN/_archivados/VENTAS/INFORME_007",
+      scope,
+      projectFolderName: "Acme",
+      archived: true,
+    });
+
+    expect(folderPath).toBe("/GENWORK_GEN/_archivados/VENTAS/ACME/INFORME_007");
+    expect(shares().map((s) => s.path)).toEqual(["/GENWORK_GEN/_archivados/VENTAS"]);
   });
 });

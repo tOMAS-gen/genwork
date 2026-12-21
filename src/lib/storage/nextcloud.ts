@@ -4,6 +4,7 @@
  * Diseño: la cuenta de servicio admin es dueña de la estructura de carpetas.
  * Con `GENWORK_ORG` definida (raíz por empresa, ver `root.ts`):
  *   /GENWORK_{EMPRESA}/{GRUPO}/{PROYECTO_007}  → compartida con el grupo Nextcloud
+ *   /GENWORK_{EMPRESA}/{GRUPO}/{CARPETA}/{PROYECTO_007} → con carpeta de proyectos (feature 063)
  *   /GENWORK_{EMPRESA}/{email}/{PROYECTO_007}  → compartida solo con ese usuario
  *   /GENWORK_{EMPRESA}/_archivados/…           → misma organización, proyectos archivados
  * Sin `GENWORK_ORG` (instalaciones previas):
@@ -21,7 +22,7 @@ import type {
   StorageProvider,
   WorkFolderScope,
 } from "./provider";
-import { folderSegment, sanitizeSegment } from "./paths";
+import { ARCHIVE_FOLDER, folderSegment, parseFolderCode, sanitizeSegment } from "./paths";
 import { storageRootName } from "./root";
 import { isSafeProviderPath } from "./safeInput";
 import { nextcloudPublicUrl } from "./nextcloud-url";
@@ -356,25 +357,100 @@ export class NextcloudProvider implements StorageProvider {
       : `/genwork-personal/${sanitizeSegment(scope.personalStorageUserId)}`;
   }
 
-  async createWorkFolder(input: { scope: WorkFolderScope; workName: string }) {
-    const container = this.scopeContainer(input.scope);
+  /**
+   * Carpeta que contiene a un proyecto: la del ámbito (dentro de `_archivados`
+   * si está archivado), compartida con su grupo o dueño y, con raíz por empresa,
+   * la carpeta de proyectos como nivel intermedio (feature 063), que hereda ese
+   * compartido.
+   */
+  private async ensureWorkContainer(
+    scope: WorkFolderScope,
+    projectFolderName: string | null | undefined,
+    archived = false,
+  ): Promise<string> {
+    const root = storageRootName();
+    let container = this.scopeContainer(scope);
+    if (archived) {
+      container = root
+        ? `/${root}/${ARCHIVE_FOLDER}/${container.substring(container.lastIndexOf("/") + 1)}`
+        : `${container}/${ARCHIVE_FOLDER}`;
+    }
     // Idempotente (403 = ya compartida): garantiza el acceso aunque la carpeta
     // del ámbito se haya creado recién (raíz nueva o grupo renombrado).
-    await this.shareScopeFolder({ path: container, scope: input.scope });
+    await this.shareScopeFolder({ path: container, scope });
+    if (root && projectFolderName) {
+      container = `${container}/${folderSegment(projectFolderName)}`;
+      await this.ensureDir(container);
+    }
+    return container;
+  }
+
+  /**
+   * Busca bajo la raíz de la empresa la carpeta de un proyecto por su código
+   * (`_007`, único en la instalación), en cualquier ámbito o carpeta de
+   * proyectos, archivado o no. `null` si no está o si hay más de una candidata.
+   */
+  private async findWorkFolder(name: string): Promise<string | null> {
+    const root = storageRootName();
+    const code = parseFolderCode(name);
+    if (!root || code === null) return null;
+    const dirs = async (path: string) => (await this.listShallow(path)).filter((f) => f.isDirectory);
+    const matches: string[] = [];
+    for (const base of [`/${root}`, `/${root}/${ARCHIVE_FOLDER}`]) {
+      for (const scope of await dirs(base)) {
+        if (scope.name === ARCHIVE_FOLDER) continue;
+        for (const child of await dirs(`${base}/${scope.name}`)) {
+          const path = `${base}/${scope.name}/${child.name}`;
+          const childCode = parseFolderCode(child.name);
+          if (childCode === code) matches.push(path);
+          if (childCode !== null) continue;
+          for (const work of await dirs(path)) {
+            if (parseFolderCode(work.name) === code) matches.push(`${path}/${work.name}`);
+          }
+        }
+      }
+    }
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  async createWorkFolder(input: {
+    scope: WorkFolderScope;
+    workName: string;
+    projectFolderName?: string | null;
+  }) {
+    const container = await this.ensureWorkContainer(input.scope, input.projectFolderName);
     const folderPath = await this.freePath(`${container}/${sanitizeSegment(input.workName)}`);
     await this.ensureDir(folderPath);
     return { folderPath };
   }
 
-  async moveWorkFolderToScope(input: { folderPath: string; scope: WorkFolderScope }) {
-    const container = this.scopeContainer(input.scope);
+  async moveWorkFolderToScope(input: {
+    folderPath: string;
+    scope: WorkFolderScope;
+    projectFolderName?: string | null;
+    archived?: boolean;
+  }) {
     const name = input.folderPath.substring(input.folderPath.lastIndexOf("/") + 1);
-    if (input.folderPath === `${container}/${name}`) return { folderPath: input.folderPath };
-    await this.shareScopeFolder({ path: container, scope: input.scope });
-    // Reintento tras un move que ya se hizo pero no llegó a guardarse la ruta.
-    if (!(await this.dav.exists(input.folderPath))) return { folderPath: `${container}/${name}` };
-    const folderPath = await this.freePath(`${container}/${name}`);
-    await this.dav.moveFile(input.folderPath, folderPath);
+    const container = await this.ensureWorkContainer(
+      input.scope,
+      input.projectFolderName,
+      input.archived,
+    );
+    const target = `${container}/${name}`;
+    let source = input.folderPath;
+    if (!(await this.dav.exists(source))) {
+      // Reintento tras un move que ya se hizo pero no llegó a guardarse la ruta.
+      if (source !== target && (await this.dav.exists(target))) return { folderPath: target };
+      // El destino cambió antes del reintento: la carpeta quedó en el anterior.
+      const found = await this.findWorkFolder(name);
+      if (!found && source === target) return { folderPath: source };
+      // Guardar una ruta inexistente escondería los archivos: el job falla y queda a la vista.
+      if (!found) throw new Error(`No se encontró la carpeta del proyecto en "${source}"`);
+      source = found;
+    }
+    if (source === target) return { folderPath: target };
+    const folderPath = await this.freePath(target);
+    await this.dav.moveFile(source, folderPath, { overwrite: false });
     return { folderPath };
   }
 
@@ -546,10 +622,20 @@ export class NextcloudProvider implements StorageProvider {
   }
 
   async moveFolder(from: string, to: string): Promise<void> {
-    if (!(await this.dav.exists(from))) return;
+    let source: string | null = from;
+    if (!(await this.dav.exists(from))) {
+      // Ya movida (reintento): no-op. Si tampoco está en el destino, un move
+      // anterior que no llegó a guardarse la dejó en otra ruta.
+      if (await this.dav.exists(to)) return;
+      source = await this.findWorkFolder(from.substring(from.lastIndexOf("/") + 1));
+      // Si esto terminara bien, la cola guardaría `to` aunque no exista y al
+      // archivar crearía ahí una carpeta nueva solo con los datos del proyecto.
+      if (!source) throw new Error(`No se encontró la carpeta del proyecto en "${from}"`);
+    }
     const toParent = to.substring(0, to.lastIndexOf("/"));
     await this.ensureDir(toParent);
-    await this.dav.moveFile(from, to);
+    // Sin sobrescribir: por defecto WebDAV borraría lo que ya hay en el destino.
+    await this.dav.moveFile(source, to, { overwrite: false });
   }
 
   async deleteFolder(folderPath: string): Promise<void> {

@@ -208,8 +208,27 @@ export class GoogleDriveProvider implements StorageProvider {
     return archived ? this.findOrCreateFolder(ARCHIVE_FOLDER, container) : container;
   }
 
-  async createWorkFolder(input: { scope: WorkFolderScope; workName: string }) {
-    const containerId = await this.scopeFolder(input.scope);
+  /**
+   * Carpeta que contiene a un proyecto: la del ámbito y, con raíz por empresa,
+   * la carpeta de proyectos como nivel intermedio (feature 063).
+   */
+  private async workContainer(
+    scope: WorkFolderScope,
+    projectFolderName: string | null | undefined,
+    archived = false,
+  ): Promise<string> {
+    const container = await this.scopeFolder(scope, archived);
+    return this.rootName() != null && projectFolderName
+      ? this.findOrCreateFolder(folderSegment(projectFolderName), container)
+      : container;
+  }
+
+  async createWorkFolder(input: {
+    scope: WorkFolderScope;
+    workName: string;
+    projectFolderName?: string | null;
+  }) {
+    const containerId = await this.workContainer(input.scope, input.projectFolderName);
     const folderId = await this.findOrCreateFolder(input.workName, containerId);
     return { folderPath: folderId };
   }
@@ -218,14 +237,69 @@ export class GoogleDriveProvider implements StorageProvider {
     folderPath: string;
     direction: "archive" | "unarchive";
     scope: WorkFolderScope;
+    projectFolderName?: string | null;
   }): Promise<void> {
-    const target = await this.scopeFolder(input.scope, input.direction === "archive");
-    await this.moveFolder(input.folderPath, target);
+    const target = await this.workContainer(
+      input.scope,
+      input.projectFolderName,
+      input.direction === "archive",
+    );
+    // Fuera de una carpeta de proyectos no puede quedar ninguna vacía.
+    if (input.projectFolderName) await this.relocateWorkFolder(input.folderPath, target);
+    else await this.moveFolder(input.folderPath, target);
   }
 
-  async moveWorkFolderToScope(input: { folderPath: string; scope: WorkFolderScope }) {
-    await this.moveFolder(input.folderPath, await this.scopeFolder(input.scope));
+  async moveWorkFolderToScope(input: {
+    folderPath: string;
+    scope: WorkFolderScope;
+    projectFolderName?: string | null;
+    archived?: boolean;
+  }) {
+    await this.relocateWorkFolder(
+      input.folderPath,
+      await this.workContainer(input.scope, input.projectFolderName, input.archived),
+    );
     return { folderPath: input.folderPath };
+  }
+
+  private async parentOf(folderId: string): Promise<string | null> {
+    const info = (await this.api("GET", `/files/${encodeURIComponent(folderId)}`, {
+      query: { fields: "parents" },
+    })) as DriveFile;
+    return info.parents?.[0] ?? null;
+  }
+
+  /**
+   * Manda una carpeta a la papelera. El listado de Drive puede tardar en reflejar
+   * un cambio reciente y `deleteFolder` borra para siempre: así, si la carpeta no
+   * estaba vacía de verdad, su contenido se puede recuperar.
+   */
+  private async trashFolder(folderId: string): Promise<void> {
+    await this.api("PATCH", `/files/${encodeURIComponent(folderId)}`, {
+      body: { trashed: true },
+      query: { fields: "id" },
+    });
+  }
+
+  /** Mueve la carpeta de un proyecto y manda a la papelera la de proyectos que haya quedado vacía. */
+  private async relocateWorkFolder(folderId: string, target: string): Promise<void> {
+    const previous = this.rootName() != null ? await this.parentOf(folderId) : null;
+    await this.moveFolder(folderId, target);
+    if (!previous || previous === target) return;
+    try {
+      // Solo es una carpeta de proyectos si cuelga de un ámbito: `{raíz}/{ámbito}`
+      // o `{raíz}/_archivados/{ámbito}`. Así nunca se borra un ámbito.
+      const scopeId = await this.parentOf(previous);
+      const base = scopeId ? await this.parentOf(scopeId) : null;
+      if (!base) return;
+      const root = await this.genworkRoot();
+      const archive = await this.findFolder(ARCHIVE_FOLDER, root);
+      const underScope = base === archive || (base === root && scopeId !== archive);
+      if (!underScope) return;
+      if ((await this.listShallow(previous)).length === 0) await this.trashFolder(previous);
+    } catch {
+      // La carpeta vacía queda: es solo prolijidad, no afecta al proyecto.
+    }
   }
 
   async childFolder(parentPath: string, name: string): Promise<string> {

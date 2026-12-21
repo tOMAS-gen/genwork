@@ -43,10 +43,13 @@ export interface StorageProvider {
   /**
    * FR-029: carpeta del trabajo dentro de su ámbito (Group Folder del grupo o
    * carpeta personal del creador). Devuelve el path raíz de la carpeta.
+   * Feature 063: con `projectFolderName` (y raíz por empresa) la carpeta cuelga
+   * de ese nivel intermedio: `{ámbito}/{CARPETA}/{proyecto}`.
    */
   createWorkFolder(input: {
     scope: WorkFolderScope;
     workName: string;
+    projectFolderName?: string | null;
   }): Promise<{ folderPath: string }>;
 
   /** Sube un archivo a un path dentro de la carpeta de un trabajo. */
@@ -129,21 +132,28 @@ export interface StorageProvider {
 
   /**
    * Proveedores por ID (Drive): mueve la carpeta del trabajo entre su ámbito y
-   * `_archivados/{ámbito}`. El ID no cambia. Idempotente. Sin implementar → la
-   * cola usa `moveFolder` con rutas.
+   * `_archivados/{ámbito}`, conservando su carpeta de proyectos. El ID no
+   * cambia. Idempotente. Sin implementar → la cola usa `moveFolder` con rutas.
    */
   archiveWorkFolder?(input: {
     folderPath: string;
     direction: "archive" | "unarchive";
     scope: WorkFolderScope;
+    projectFolderName?: string | null;
   }): Promise<void>;
 
   /**
-   * Mueve la carpeta de un trabajo activo a la carpeta de otro ámbito (el
-   * trabajo cambió de grupo o pasó a/desde personal). Devuelve el path final:
-   * en los proveedores por ID no cambia. Idempotente.
+   * Lleva la carpeta de un trabajo adonde le corresponde hoy: el ámbito (cambió
+   * de grupo o pasó a/desde personal), la carpeta de proyectos (feature 063) y
+   * `_archivados` si está archivado. Devuelve el path final: en los proveedores
+   * por ID no cambia. Idempotente.
    */
-  moveWorkFolderToScope?(input: { folderPath: string; scope: WorkFolderScope }): Promise<{ folderPath: string }>;
+  moveWorkFolderToScope?(input: {
+    folderPath: string;
+    scope: WorkFolderScope;
+    projectFolderName?: string | null;
+    archived?: boolean;
+  }): Promise<{ folderPath: string }>;
 
   /**
    * Busca (o crea) una subcarpeta por nombre y devuelve su path. Para
