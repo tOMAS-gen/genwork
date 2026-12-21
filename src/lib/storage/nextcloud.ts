@@ -628,7 +628,9 @@ export class NextcloudProvider implements StorageProvider {
       // anterior que no llegó a guardarse la dejó en otra ruta.
       if (await this.dav.exists(to)) return;
       source = await this.findWorkFolder(from.substring(from.lastIndexOf("/") + 1));
-      if (!source) return;
+      // Si esto terminara bien, la cola guardaría `to` aunque no exista y al
+      // archivar crearía ahí una carpeta nueva solo con los datos del proyecto.
+      if (!source) throw new Error(`No se encontró la carpeta del proyecto en "${from}"`);
     }
     const toParent = to.substring(0, to.lastIndexOf("/"));
     await this.ensureDir(toParent);

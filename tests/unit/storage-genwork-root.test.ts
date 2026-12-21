@@ -316,6 +316,21 @@ describe("NextcloudProvider — carpetas de proyectos (feature 063)", () => {
 
       expect(davMock.moveFile).toHaveBeenCalledWith("/GENWORK_GEN/VENTAS/ACME/INFORME_007", to, { overwrite: false });
     });
+
+    it.each([
+      ["no está en ningún lado", "/GENWORK_GEN/VENTAS/ACME/AJENO_009", []],
+      ["hay dos candidatas", "/GENWORK_GEN/VENTAS/ACME/INFORME_007", ["/GENWORK_GEN/VENTAS/ACME/INFORME_007-2"]],
+    ])("archivar o renombrar, %s: falla en vez de dar el movimiento por hecho", async (_caso, work, extra) => {
+      fakeFs([...tree(work), ...extra]);
+
+      await expect(
+        new NextcloudProvider(cfg).moveFolder(
+          "/GENWORK_GEN/VENTAS/INFORME_007",
+          "/GENWORK_GEN/_archivados/VENTAS/INFORME_007",
+        ),
+      ).rejects.toThrow("No se encontró la carpeta del proyecto");
+      expect(davMock.moveFile).not.toHaveBeenCalled();
+    });
   });
 
   it("proyecto archivado que cambia de carpeta: se queda dentro de _archivados", async () => {
