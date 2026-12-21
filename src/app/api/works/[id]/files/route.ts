@@ -6,7 +6,7 @@ import { getUserContext } from "@/server/user-context";
 import { access } from "@/lib/domain/permissions";
 import { getStorageProvider } from "@/lib/storage";
 import { NextcloudProvider } from "@/lib/storage/nextcloud";
-import { assertWorkAccess, canEnableWorkFolder, resolveWorkPath } from "@/lib/storage/access-check";
+import { assertSafeName, assertWorkAccess, canEnableWorkFolder, resolveWorkPath } from "@/lib/storage/access-check";
 import { StorageIdentityMissingError } from "@/lib/storage/identity";
 import { SNAPSHOT_FOLDER } from "@/lib/domain/archive/snapshot";
 import { emit } from "@/server/events";
@@ -63,17 +63,23 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (req, { pa
     return NextResponse.json({ files: [], nextcloudUrl: null, folderSeq: work.folderSeq });
   }
 
-  // Drive navega por IDs: se valida que la subcarpeta pedida sea del trabajo.
-  if (subpath && storage.resolveItem) {
-    await resolveWorkPath(storage, work.nextcloudFolderPath, subpath);
+  // La subcarpeta pedida tiene que ser del trabajo (FR-007). Nextcloud la lista
+  // relativa a la raíz; Drive navega por IDs.
+  let target: string | undefined;
+  if (subpath) {
+    const root = work.nextcloudFolderPath.replace(/\/+$/, "");
+    const resolved = await resolveWorkPath(storage, work.nextcloudFolderPath, subpath);
+    if (resolved !== root) {
+      target = storage.resolveItem ? resolved : resolved.slice(root.length + 1);
+    }
   }
 
   try {
-    const raw = await storage.listShallow(work.nextcloudFolderPath, subpath);
+    const raw = await storage.listShallow(work.nextcloudFolderPath, target);
     const basePath = work.nextcloudFolderPath;
     const files = raw
       // Los datos que deja el archivado (`_genwork/`) no se muestran en proyectos activos.
-      .filter((f) => subpath || work.status === "ARCHIVED" || f.name !== SNAPSHOT_FOLDER)
+      .filter((f) => target || work.status === "ARCHIVED" || f.name !== SNAPSHOT_FOLDER)
       .map((f) => ({
         ...f,
         path: f.path.startsWith(basePath) ? f.path.slice(basePath.length + 1) : f.path,
@@ -81,8 +87,8 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (req, { pa
     let nextcloudUrl: string | null = null;
     if (storage instanceof NextcloudProvider) {
       const ncUrl = process.env.NEXTCLOUD_URL?.replace(/\/$/, "") ?? "";
-      const dir = subpath
-        ? `${work.nextcloudFolderPath}/${subpath}`
+      const dir = target
+        ? `${work.nextcloudFolderPath}/${target}`
         : work.nextcloudFolderPath;
       nextcloudUrl = ncUrl ? `${ncUrl}/apps/files/?dir=${encodeURIComponent(dir)}` : null;
     }
@@ -189,9 +195,7 @@ export const PATCH = withApi<{ params: Promise<{ id: string }> }>(async (req, { 
   }
 
   const newName = typeof body.newName === "string" ? body.newName.trim() : "";
-  if (!newName || newName.includes("/") || newName === "." || newName === "..") {
-    throw new ApiError(400, "INVALID_NAME", "El nombre no es válido");
-  }
+  assertSafeName(newName);
 
   const clientPath = typeof body.path === "string" ? body.path : null;
 

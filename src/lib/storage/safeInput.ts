@@ -1,0 +1,42 @@
+/**
+ * Validación de las rutas y nombres que llegan del cliente a las operaciones de
+ * archivos (FR-007). Funciones puras, sin I/O.
+ */
+
+const MAX_PATH_LENGTH = 4096;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const SEPARATORS = /[/\\]/;
+
+/** Deshace el percent-encoding, incluso repetido; un `%` suelto queda igual. */
+function decodeFully(value: string): string {
+  let current = value;
+  for (;;) {
+    const next = current.replace(/%([0-9a-f]{2})/gi, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    );
+    if (next === current) return current;
+    current = next;
+  }
+}
+
+function hasParentSegment(value: string): boolean {
+  return value.split(SEPARATORS).some((segment) => segment.trim() === "..");
+}
+
+/** Ruta relativa a una carpeta: sin salir de ella, ni literal ni codificada. */
+export function isSafeRelativePath(path: string): boolean {
+  if (path.length > MAX_PATH_LENGTH) return false;
+  if (CONTROL_CHARS.test(path) || path.includes("\\")) return false;
+  const decoded = decodeFully(path).trim();
+  if (decoded.includes("\0") || SEPARATORS.test(decoded.charAt(0))) return false;
+  return !hasParentSegment(decoded);
+}
+
+/** Nombre de un único archivo o carpeta (no una ruta). */
+export function isSafeName(name: string): boolean {
+  if (name.length > MAX_PATH_LENGTH) return false;
+  if (CONTROL_CHARS.test(name) || SEPARATORS.test(name)) return false;
+  const decoded = decodeFully(name).trim();
+  if (decoded === "" || decoded === "." || decoded.includes("\0")) return false;
+  return !hasParentSegment(decoded);
+}

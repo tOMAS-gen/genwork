@@ -1,6 +1,6 @@
 import { ApiError, badRequest, conflict } from "@/server/api";
 import { getStorageProvider } from "@/lib/storage";
-import { assertWorkAccess, resolveWorkPath } from "@/lib/storage/access-check";
+import { assertSafeName, assertWorkAccess, resolveWorkPath } from "@/lib/storage/access-check";
 import type { StorageProvider } from "@/lib/storage/provider";
 
 /** Tope del nombre de archivo (Drive y Nextcloud aceptan hasta 255). */
@@ -31,6 +31,6 @@ export function uploadFileName(raw: unknown): string {
   const name = typeof raw === "string" ? raw.trim() : "";
   if (!name) throw badRequest("Falta el nombre del archivo");
   if (name.length > MAX_FILE_NAME) throw badRequest("El nombre del archivo es demasiado largo");
-  if (name.includes("\0")) throw badRequest("Nombre de archivo inválido");
+  assertSafeName(name);
   return name;
 }

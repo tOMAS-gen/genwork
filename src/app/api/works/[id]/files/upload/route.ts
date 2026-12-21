@@ -6,7 +6,7 @@ import { getUserContext } from "@/server/user-context";
 import { access } from "@/lib/domain/permissions";
 import { getStorageProvider } from "@/lib/storage";
 import { emit } from "@/server/events";
-import { resolveWorkPath } from "@/lib/storage/access-check";
+import { assertSafeName, resolveWorkPath } from "@/lib/storage/access-check";
 
 /**
  * Subida de archivos al visor del proyecto (feature 034, T011). Sube uno o
@@ -53,6 +53,8 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { p
   const path = await resolveWorkPath(storage, work.nextcloudFolderPath, form.get("path") as string | null);
   const files = form.getAll("file").filter((f): f is File => f instanceof File);
   if (files.length === 0) throw conflict("Falta el archivo (campo 'file')");
+  // Se validan todos antes de subir el primero.
+  files.forEach((file) => assertSafeName(file.name));
 
   const uploaded: { name: string; path: string; size: number }[] = [];
   for (const file of files) {

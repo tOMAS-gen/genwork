@@ -6,6 +6,7 @@ import { getUserContext } from "@/server/user-context";
 import { access } from "@/lib/domain/permissions";
 import { getStorageProvider } from "@/lib/storage";
 import { emit } from "@/server/events";
+import { assertSafeName } from "@/lib/storage/access-check";
 
 /** Subida de adjuntos a la carpeta del trabajo en la mini nube (FR-029). */
 export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
@@ -36,6 +37,7 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (req, { p
   const form = await req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) throw conflict("Falta el archivo (campo 'file')");
+  assertSafeName(file.name);
 
   const storage = await getStorageProvider();
   if (!storage) {

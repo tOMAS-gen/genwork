@@ -60,7 +60,11 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (req, { pa
     throw err;
   }
   // Drive manda IDs como path: el visor pasa el nombre visible aparte.
-  const fileName = searchParams.get("name") || relPath.split("/").pop() || "archivo";
+  // Es solo el nombre visible (Drive admite "/"): se limpia en vez de rechazar.
+  const fileName = (searchParams.get("name") || relPath.split("/").pop() || "archivo").replace(
+    /[\\/\u0000-\u001f\u007f]/g,
+    "-",
+  );
 
   return new Response(Readable.toWeb(stream) as ReadableStream, {
     headers: {
