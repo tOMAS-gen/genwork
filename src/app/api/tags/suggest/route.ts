@@ -5,7 +5,7 @@ import { requireWriter } from "@/server/guards";
 import { requireWorkAccess } from "@/server/works";
 import { requireReadableSector } from "@/server/sectors";
 import { getUserContext } from "@/server/user-context";
-import { canAddress } from "@/lib/domain/permissions";
+import { accessSector, canAddress } from "@/lib/domain/permissions";
 import { canonical, toTagForm } from "@/lib/domain/tags/matching";
 import { scopeOf } from "@/server/tasks";
 import { ACTIVE_PROJECT_WORK } from "@/server/workFilters";
@@ -64,9 +64,20 @@ export const GET = withApi(async (req) => {
   } else if (symbol === "#" || symbol === "@") {
     // Sector es catálogo global (feature 044): sin scope de grupo/personal, cualquier
     // sector es sugerible por nombre sin filtrar por scopeWhere.
-    const sectors = await prisma.sector.findMany({});
+    const sectors = await prisma.sector.findMany({
+      include: { group: { select: { publicRead: true } } },
+    });
     results = sectors
-      .filter((s) => matches(s.name))
+      .filter(
+        (s) =>
+          matches(s.name) &&
+          accessSector(ctx, {
+            id: s.id,
+            groupId: s.groupId,
+            ownerId: s.ownerId,
+            groupPublicRead: s.group?.publicRead ?? false,
+          }) !== "none",
+      )
       .map((s) => ({
         id: s.id,
         name: s.name,

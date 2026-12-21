@@ -58,6 +58,13 @@ async function authorizeWrite(
     }
     return;
   }
+  if (status.ownerId === null) {
+    // Conjunto global: `access` daría "operate" a todo MEMBER (ámbito Global).
+    if (ctx.globalRole !== "SUPERADMIN") {
+      throw forbidden("Solo el administrador del sistema administra los estados globales");
+    }
+    return;
+  }
   if (access(ctx, { groupId: null, ownerId: status.ownerId }) !== "operate") {
     throw forbidden("No podés editar el conjunto personal de otro usuario");
   }

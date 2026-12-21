@@ -18,6 +18,7 @@ import {
 } from "@/lib/domain/tasks/statusResolution";
 import { deriveParentStatusId } from "@/lib/domain/tasks/parentStatus";
 import {
+  access,
   accessSector,
   canAddress,
   canToggle,
@@ -307,7 +308,10 @@ export async function resolveTask(ctx: UserContext, input: ResolveInput): Promis
   if (input.contextSectorId && !contextSector) throw notFound("Sector no encontrado");
 
   const contextWork = input.contextWorkId
-    ? await prisma.work.findUnique({ where: { id: input.contextWorkId } })
+    ? await prisma.work.findUnique({
+        where: { id: input.contextWorkId },
+        include: { group: { select: { publicRead: true } } },
+      })
     : null;
   if (input.contextWorkId && !contextWork) throw notFound("Trabajo no encontrado");
 
@@ -341,7 +345,14 @@ export async function resolveTask(ctx: UserContext, input: ResolveInput): Promis
       },
     });
     const target = matchByTag(workName, candidates, (w) => w.name);
-    if (!target) {
+    // Un proyecto que no se ve responde igual que uno inexistente. El propio de
+    // la tarea no es secreto para quien la edita: sigue dando el 403 de abajo.
+    // Los candidatos comparten el ámbito del contexto: alcanza con evaluar ese.
+    const hidden =
+      contextWork !== null &&
+      target?.id !== contextWork.id &&
+      access(ctx, scopeWithPublic(contextWork)) === "none";
+    if (!target || hidden) {
       unresolved.push({ symbol: "/", name: workName });
     } else if (!canAddress(ctx, scopeOf(target))) {
       throw forbidden(`No podés direccionar tareas hacia "${target.name}"`);

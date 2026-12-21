@@ -10,7 +10,7 @@ import { badRequest, forbidden, notFound } from "@/server/api";
 import { getUserContext } from "@/server/user-context";
 import { requireWorkAccess } from "@/server/works";
 import { requireReadableSector } from "@/server/sectors";
-import type { UserContext } from "@/lib/domain/permissions";
+import { isWriterRole, type UserContext } from "@/lib/domain/permissions";
 import type { RecurrenceRule } from "@/lib/domain/reminders/types";
 import type { Prisma, Reminder, ReminderLead } from "@prisma/client";
 
@@ -96,6 +96,8 @@ async function assertCanCreate(
   ctx: UserContext,
   input: ReminderInputParsed,
 ): Promise<void> {
+  // La API ya lo corta con `requireWriter`; el MCP entra directo por acá.
+  if (!isWriterRole(ctx.globalRole)) throw forbidden("Tu cuenta es de solo lectura");
   if (input.linkType === "TASK" && input.linkId) await assertTaskReminder(ctx.id, input.linkId);
   if (input.scope === "GLOBAL") {
     if (ctx.globalRole !== "SUPERADMIN") throw forbidden("Solo el administrador crea recordatorios globales");
@@ -111,6 +113,7 @@ async function assertCanCreate(
 
 /** ¿Puede el usuario editar/borrar este recordatorio? */
 export function canMutate(ctx: UserContext, r: Reminder): boolean {
+  if (!isWriterRole(ctx.globalRole)) return false;
   if (ctx.globalRole === "SUPERADMIN") return true;
   if (r.scope === "GLOBAL") return false; // solo superadmin
   if (r.scope === "INDIVIDUAL") return r.ownerId === ctx.id;

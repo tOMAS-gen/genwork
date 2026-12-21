@@ -104,8 +104,8 @@ beforeEach(() => {
   state.db = {
     "work.findUnique": byId(work) as never,
     "sector.findUnique": (({ where }: { where: { id: string } }) => sectorOf(where.id)) as never,
-    "sector.findMany": (({ where }: { where?: { id?: { in: string[] } } }) =>
-      (where?.id?.in ?? []).map(sectorOf)) as never,
+    "sector.findMany": ((args?: { where?: { id?: { in: string[] } } }) =>
+      (args?.where?.id?.in ?? []).map(sectorOf)) as never,
   };
 });
 
@@ -362,5 +362,134 @@ describe("compartidos", () => {
     expect(res.status).toBe(400);
     expect(share).not.toHaveBeenCalled();
     expect(wrote()).toEqual([]);
+  });
+});
+
+describe("estados de tarea globales", () => {
+  const STATUS = randomUUID();
+  const globalStatus = { id: STATUS, name: "Pendiente", type: "IN_PROGRESS", groupId: null, ownerId: null, sectorId: null };
+
+  beforeEach(() => {
+    state.db["taskStatus.findUnique"] = (() => globalStatus) as never;
+    state.db["taskStatus.findMany"] = (() => [
+      globalStatus,
+      { ...globalStatus, id: randomUUID(), name: "En curso" },
+      { ...globalStatus, id: randomUUID(), name: "Hecha", type: "FINAL" },
+    ]) as never;
+    state.db["taskStatus.update"] = (() => globalStatus) as never;
+  });
+
+  async function both(ctx: UserContext) {
+    state.ctx = ctx;
+    const { PATCH, DELETE } = await import("@/app/api/task-statuses/[id]/route");
+    const patch = await PATCH(req("PATCH", { name: "Otro" }), params({ id: STATUS }));
+    const del = await DELETE(req("DELETE"), params({ id: STATUS }));
+    return [patch.status, del.status];
+  }
+
+  it("ni un miembro ni un admin de grupo los editan o borran", async () => {
+    expect(await both(member())).toEqual([403, 403]);
+    expect(await both(userCtx({ adminGroupIds: new Set([GROUP]), memberGroupIds: new Set([GROUP]) }))).toEqual([403, 403]);
+    expect(wrote()).toEqual([]);
+  });
+
+  it("el administrador del sistema sí", async () => {
+    expect(await both(userCtx({ globalRole: "SUPERADMIN" }))).toEqual([200, 204]);
+  });
+});
+
+describe("autocompletado de sectores", () => {
+  it.each(["#", "@"])("%s solo sugiere sectores que se ven", async (symbol) => {
+    state.ctx = member();
+    state.db["sector.findMany"] = (() => [
+      sectorOf(SECTOR),
+      sectorOf(OTHER_SECTOR),
+      { ...sectorOf(randomUUID()), groupId: null, ownerId: randomUUID(), group: null },
+    ]) as never;
+    const { GET } = await import("@/app/api/tags/suggest/route");
+    const url = `http://localhost/api/tags/suggest?symbol=${encodeURIComponent(symbol)}&contextWorkId=${WORK}`;
+    const res = await GET(req("GET", undefined, url), undefined as never);
+    const items = (await res.json()) as { id: string; type: string }[];
+    expect(items.filter((i) => i.type === "sector").map((i) => i.id)).toEqual([SECTOR]);
+  });
+});
+
+describe("sectores y etapas: administración", () => {
+  it("editar o borrar un sector: mismo 403 exista o no, sin consultarlo", async () => {
+    state.ctx = member();
+    const { PATCH, DELETE } = await import("@/app/api/sectors/[id]/route");
+    expect((await PATCH(req("PATCH", { name: "X" }), params({ id: SECTOR }))).status).toBe(403);
+    expect((await DELETE(req("DELETE"), params({ id: SECTOR }))).status).toBe(403);
+    expect(state.calls).toEqual([]);
+  });
+
+  it("el duplicado de una etapa personal se busca solo entre las propias", async () => {
+    state.db["projectStage.findUnique"] = (() => ({ id: STAGE, groupId: null, ownerId: USER })) as never;
+    const { PATCH } = await import("@/app/api/stages/[id]/route");
+    expect((await PATCH(req("PATCH", { name: "Nueva" }), params({ id: STAGE }))).status).toBe(200);
+    const dup = state.calls.find((c) => c.op === "projectStage.findFirst");
+    expect(dup?.args).toMatchObject({ where: { groupId: null, ownerId: USER } });
+  });
+});
+
+describe("recordatorios por MCP con cuenta de solo lectura", () => {
+  const reader = () => userCtx({ globalRole: "READER", memberGroupIds: new Set([GROUP]) });
+
+  it("no crea ni cancela, aunque conserve la membresía del grupo", async () => {
+    state.ctx = reader();
+    state.db["reminder.findUnique"] = (() => ({ id: "r", title: "Aviso", scope: "GROUP", groupId: GROUP })) as never;
+    const { registerReminderTools } = await import("@/lib/mcp/tools/reminders");
+    const created = await mcpTool(registerReminderTools, "reminder.create", {
+      title: "Aviso",
+      scope: "GROUP",
+      groupId: GROUP,
+      date: "2027-01-01T12:00:00Z",
+    });
+    const cancelled = await mcpTool(registerReminderTools, "reminder.cancel", { reminderId: randomUUID() });
+    expect([created.isError, cancelled.isError]).toEqual([true, true]);
+    expect(wrote()).toEqual([]);
+  });
+
+  it("un miembro con escritura los cancela", async () => {
+    state.ctx = member();
+    state.db["reminder.findUnique"] = (() => ({ id: "r", title: "Aviso", scope: "GROUP", groupId: GROUP })) as never;
+    const { registerReminderTools } = await import("@/lib/mcp/tools/reminders");
+    const out = await mcpTool(registerReminderTools, "reminder.cancel", { reminderId: randomUUID() });
+    expect(out.isError).toBeUndefined();
+    expect(wrote()).toContain("reminder.delete");
+  });
+});
+
+describe("etiquetas por MCP", () => {
+  it("label.unassign busca la clave solo en el ámbito del proyecto", async () => {
+    state.ctx = member();
+    const { registerLabelTools } = await import("@/lib/mcp/tools/labels");
+    await mcpTool(registerLabelTools, "label.unassign", { workId: WORK, key: "Cliente" });
+    const lookup = state.calls.find((c) => c.op === "labelKey.findFirst");
+    expect(lookup?.args).toMatchObject({
+      where: { OR: [{ groupId: null, ownerId: null }, { groupId: GROUP, ownerId: null }] },
+    });
+  });
+});
+
+describe("/proyecto en el texto de una tarea", () => {
+  const target = { ...work, id: randomUUID(), name: "Secreto" };
+
+  async function resolve(ctx: UserContext, name: string) {
+    state.db["work.findMany"] = (() => [target]) as never;
+    const { resolveTask } = await import("@/server/tasks");
+    return resolveTask(ctx, { rawText: `Comprar cable /${name}`, contextWorkId: WORK });
+  }
+
+  it("un proyecto que no se ve responde igual que uno inexistente", async () => {
+    const sectorOnly = userCtx({ grantedSectorIds: new Set([SECTOR]) });
+    const hidden = await resolve(sectorOnly, "Secreto").catch((e) => e);
+    const missing = await resolve(sectorOnly, "Nada").catch((e) => e);
+    expect([hidden.status, missing.status]).toEqual([409, 409]);
+    expect(hidden.message).toBe(missing.message);
+  });
+
+  it("quien opera el grupo lo direcciona", async () => {
+    expect((await resolve(member(), "Secreto")).workId).toBe(target.id);
   });
 });
