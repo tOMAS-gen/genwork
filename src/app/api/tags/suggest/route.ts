@@ -62,8 +62,8 @@ export const GET = withApi(async (req) => {
       .filter((w) => matches(w.name) && canAddress(ctx, scopeOf(w)))
       .map((w) => ({ id: w.id, name: w.name, type: "work" as const, insertText: toTagForm(w.name) }));
   } else if (symbol === "#" || symbol === "@") {
-    // Sector es catálogo global (feature 044): sin scope de grupo/personal, cualquier
-    // sector es sugerible por nombre sin filtrar por scopeWhere.
+    // Los sectores no se acotan por scopeWhere: se sugieren todos los que el usuario ve
+    // (mismo criterio que `listVisibleSectors`).
     const sectors = await prisma.sector.findMany({
       include: { group: { select: { publicRead: true } } },
     });
