@@ -22,12 +22,17 @@ Nextcloud incluido; también podés conectar un Nextcloud externo desde el panel
 | GOOGLE_CLIENT_ID         | Client ID de Google OAuth                                      | Sí          | —       |
 | GOOGLE_CLIENT_SECRET     | Client Secret de Google OAuth                                  | Sí          | —       |
 | NEXTCLOUD_URL            | URL del servidor Nextcloud                                     | No          | —       |
+| NEXTCLOUD_PUBLIC_URL     | URL de Nextcloud que abre el navegador ("Abrir en Nextcloud")  | No          | ver abajo |
 | NEXTCLOUD_ADMIN_USER     | Usuario administrador de Nextcloud                             | No          | —       |
 | NEXTCLOUD_ADMIN_PASSWORD | Contraseña del admin de Nextcloud                              | No          | —       |
 | GENSTOCK_BASE_URL        | URL del backend de Genstock para buscar materiales (`/search`) | No          | —       |
 | APP_ENCRYPTION_KEY       | Clave para encriptar secretos almacenados                      | No*         | —       |
 
 *APP_ENCRYPTION_KEY es obligatoria si se usa Nextcloud.
+
+`NEXTCLOUD_URL` es la dirección con la que la app le habla a Nextcloud y puede ser interna de Docker.
+Los links "Abrir en Nextcloud" usan `NEXTCLOUD_PUBLIC_URL`; si está vacía, `https://NEXTCLOUD_HOST`
+cuando se usa el Nextcloud de `NEXTCLOUD_URL`; y si no, la URL de conexión.
 
 GENSTOCK_BASE_URL acepta `http://` o `https://` y se puede cambiar desde Configuración → Genstock
 (la URL guardada ahí tiene prioridad). Con HTTPS el certificado tiene que ser válido (ej. Let's

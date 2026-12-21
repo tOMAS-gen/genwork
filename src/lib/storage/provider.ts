@@ -69,6 +69,12 @@ export interface StorageProvider {
     origin?: string;
   }): Promise<{ uploadUrl: string }>;
 
+  /**
+   * Comprueba, sin leer el contenido, que el archivo se puede descargar. Lanza un
+   * error con `code` `NOT_FOUND` o `NOT_DOWNLOADABLE` si no.
+   */
+  assertDownloadable(filePath: string): Promise<void>;
+
   /** Lee un archivo como stream (para servirlo o exportarlo). */
   read(filePath: string): Promise<Readable>;
 

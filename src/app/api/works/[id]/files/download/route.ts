@@ -7,7 +7,11 @@ import { StorageIdentityMissingError } from "@/lib/storage/identity";
 import { Readable } from "node:stream";
 import { contentDisposition } from "@/lib/http/contentDisposition";
 
-/** Descarga un archivo puntual de la carpeta del trabajo (FR-002, FR-005, FR-007). */
+/**
+ * Descarga un archivo puntual de la carpeta del trabajo (FR-002, FR-005, FR-007).
+ * Con `check=1` no manda el archivo: responde 204 si se puede descargar o el
+ * error, para que el visor lo muestre en vez de guardarlo como archivo.
+ */
 export const GET = withApi<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
   const session = await requireInternal();
   const { id } = await params;
@@ -49,9 +53,17 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (req, { pa
 
   let stream;
   try {
+    if (searchParams.get("check") === "1") {
+      await storage.assertDownloadable(fullPath);
+      return new Response(null, { status: 204 });
+    }
     stream = await storage.read(fullPath);
   } catch (err) {
-    if ((err as { code?: string } | null)?.code === "NOT_FOUND") {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === "NOT_DOWNLOADABLE") {
+      return NextResponse.json({ error: { code, message: (err as Error).message } }, { status: 409 });
+    }
+    if (code === "NOT_FOUND") {
       return NextResponse.json(
         { error: { code: "NOT_FOUND", message: "El archivo no existe o no tenés acceso en la nube" } },
         { status: 404 },

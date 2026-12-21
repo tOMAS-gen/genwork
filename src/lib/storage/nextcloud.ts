@@ -23,6 +23,7 @@ import type {
 } from "./provider";
 import { folderSegment, sanitizeSegment } from "./paths";
 import { storageRootName } from "./root";
+import { nextcloudPublicUrl } from "./nextcloud-url";
 
 const SHARE_TYPE_USER = 0;
 const SHARE_TYPE_GROUP = 1;
@@ -152,6 +153,28 @@ export class NextcloudProvider implements StorageProvider {
       }
     }
     return mounts;
+  }
+
+  /**
+   * Link para abrir una carpeta en la web de Nextcloud. Va por id (`/f/{fileid}`)
+   * porque la ruta del admin no es la que ve cada usuario, que tiene la carpeta
+   * compartida montada en otro lado. Sin id, cae al link por ruta.
+   */
+  async webUrl(adminPath: string): Promise<string> {
+    const base = nextcloudPublicUrl(this.cfg.url);
+    const fileId = await this.adminFileId(adminPath).catch(() => null);
+    return fileId ? `${base}/f/${fileId}` : `${base}/apps/files/?dir=${encodeURIComponent(adminPath)}`;
+  }
+
+  /**
+   * Falla si el archivo no se puede descargar. `read` no alcanza para saberlo:
+   * el stream de WebDAV informa el error recién con la respuesta ya empezada.
+   */
+  async assertDownloadable(filePath: string): Promise<void> {
+    const { path } = await this.userView(filePath);
+    if (!(await this.dav.exists(path))) {
+      throw new StorageNotFoundError(`No existe "${filePath}"`);
+    }
   }
 
   /** File id de una ruta del admin (PROPFIND con la cuenta admin), o null si no existe. */
