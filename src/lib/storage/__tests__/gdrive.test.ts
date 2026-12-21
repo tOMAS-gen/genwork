@@ -293,28 +293,28 @@ describe("GoogleDriveProvider — requests a la Drive API", () => {
     beforeEach(() => void vi.useFakeTimers());
     afterEach(() => void vi.useRealTimers());
 
-    it("subida: 503, corte de red y 429 se reintentan con esperas de 1, 2 y 4 s", async () => {
+    it("lecturas: 503, corte de red y 429 se reintentan con esperas de 1, 2 y 4 s", async () => {
       fetchMock
         .mockResolvedValueOnce(fail(503))
         .mockRejectedValueOnce(new TypeError("fetch failed"))
         .mockResolvedValueOnce(fail(429))
-        .mockResolvedValueOnce(jsonResponse({ id: "new-file-id" }));
+        .mockResolvedValueOnce(jsonResponse({ files: [] }));
 
-      const pending = upload();
+      const pending = provider().listShallow("folder-id");
       await vi.advanceTimersByTimeAsync(999);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1 + 2000);
       expect(fetchMock).toHaveBeenCalledTimes(3);
       await vi.advanceTimersByTimeAsync(4000);
 
-      await expect(pending).resolves.toEqual({ filePath: "new-file-id" });
+      await expect(pending).resolves.toEqual([]);
       expect(fetchMock).toHaveBeenCalledTimes(4);
     });
 
     it("se rinde después de 3 reintentos", async () => {
       fetchMock.mockResolvedValue(fail(500));
 
-      const { error } = await run(upload);
+      const { error } = await run(() => provider().listShallow("folder-id"));
 
       expect(error?.message).toMatch(/HTTP 500/);
       expect(fetchMock).toHaveBeenCalledTimes(4);
@@ -328,13 +328,32 @@ describe("GoogleDriveProvider — requests a la Drive API", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it("lecturas: el listado se reintenta", async () => {
-      fetchMock.mockResolvedValueOnce(fail(502)).mockResolvedValueOnce(jsonResponse({ files: [] }));
-
-      const { value } = await run(() => provider().listShallow("folder-id"));
-
-      expect(value).toEqual([]);
+    it("subida: un 429 se repite; un 5xx o un corte no (duplicaría el archivo)", async () => {
+      fetchMock.mockResolvedValueOnce(fail(429)).mockResolvedValueOnce(jsonResponse({ id: "new-file-id" }));
+      expect((await run(upload)).value).toEqual({ filePath: "new-file-id" });
       expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      fetchMock.mockClear();
+      fetchMock.mockResolvedValueOnce(fail(503));
+      expect((await run(upload)).error?.message).toMatch(/HTTP 503/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      fetchMock.mockClear();
+      fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+      expect((await run(upload)).error).toBeInstanceOf(TypeError);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("sesión de subida directa: un 5xx se repite (no crea ningún archivo)", async () => {
+      fetchMock
+        .mockResolvedValueOnce(fail(503))
+        .mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers({ location: "https://up.example/s" }) });
+
+      const { value } = await run(() =>
+        provider().createUploadSession({ folderPath: "folder-id", fileName: "x.txt", size: 1 }),
+      );
+
+      expect(value).toEqual({ uploadUrl: "https://up.example/s" });
     });
 
     it("crear carpeta: un 5xx no se repite (duplicaría), un 429 sí", async () => {

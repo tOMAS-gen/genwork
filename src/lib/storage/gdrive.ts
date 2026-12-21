@@ -36,7 +36,7 @@ const RETRY_BASE_MS = 1_000;
  * `fetch` contra Drive con reintentos. Un 429 es un rechazo y siempre se puede
  * repetir; ante un 5xx o un corte de red no se sabe si Drive llegó a aplicar el
  * pedido, así que solo se repite si `repeatable` (por defecto, todo menos POST:
- * crear dos veces una carpeta o un permiso los duplica).
+ * crear dos veces un archivo, una carpeta o un permiso los duplica).
  */
 async function driveFetch(
   url: string,
@@ -283,8 +283,8 @@ export class GoogleDriveProvider implements StorageProvider {
     const post = Buffer.from(`\r\n--${boundary}--`, "utf8");
     const body = Buffer.concat([pre, buffer, post]);
 
-    // Se repite también ante 5xx o corte de red: Drive admite nombres repetidos,
-    // así que lo peor es una copia de más, no perder la subida.
+    // Solo se repite ante 429: tras un 5xx o un corte el archivo pudo haberse
+    // creado y Drive admite nombres repetidos, así que repetir lo duplicaría.
     const res = await driveFetch(
       `${DRIVE_UPLOAD}?uploadType=multipart&supportsAllDrives=true&fields=id`,
       {
@@ -295,7 +295,6 @@ export class GoogleDriveProvider implements StorageProvider {
         },
         body,
       },
-      { repeatable: true },
     );
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
