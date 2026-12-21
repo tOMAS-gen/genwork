@@ -60,7 +60,6 @@ interface WorkFull {
   attachments: { id: string; fileName: string; size: number }[];
   archive: { status: "BUILDING" | "READY" | "CONFIRMED" | "FAILED" } | null;
   labels: WorkLabelDto[];
-  nextcloudFolderPath: string | null;
   folderSeq: number;
   code: string;
   dueDate: string | null;

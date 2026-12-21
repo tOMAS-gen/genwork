@@ -10,6 +10,7 @@ import { getStorageProvider } from "@/lib/storage";
 import { enqueue } from "@/lib/storage/queue";
 import { computeArchivePath, computeRenamePath, formatFolderName } from "@/lib/storage/paths";
 import { storageRootName } from "@/lib/storage/root";
+import { toPublicArchive, toPublicAttachment, toPublicWork } from "@/lib/http/publicWork";
 import { emit } from "@/server/events";
 import { labelScopeOf } from "@/lib/domain/labels/availability";
 import { objectiveDescriptionSchema } from "@/lib/domain/objectives/validation";
@@ -53,9 +54,11 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (_req, { p
   if (!full) return NextResponse.json(full);
 
   // FR-408/409: no exponemos el include crudo de Prisma, aplanamos al shape del contrato
-  const { labels, tasks, objectives, ...rest } = full;
+  const { labels, tasks, objectives, attachments, archive, ...rest } = full;
   return NextResponse.json({
-    ...rest,
+    ...toPublicWork(rest),
+    attachments: attachments.map(toPublicAttachment),
+    archive: archive ? toPublicArchive(archive) : null,
     // objetivos: una plantilla nunca tiene objetivos (invariante); `[]` por
     // defensa, así su editor no muestra secciones aunque un dato roto las tenga.
     objectives: full.isTemplate ? [] : objectives,
@@ -176,7 +179,7 @@ export const PATCH = withApi<{ params: Promise<{ id: string }> }>(async (req, { 
   }
 
   emit({ type: "work-changed", workId: id });
-  return NextResponse.json(updated);
+  return NextResponse.json(toPublicWork(updated));
 });
 
 const deleteSchema = z.object({ confirmName: z.string() });

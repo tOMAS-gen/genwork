@@ -7,6 +7,7 @@ import { requireWriter } from "@/server/guards";
 import { getUserContext } from "@/server/user-context";
 import { access } from "@/lib/domain/permissions";
 import { createWork } from "@/server/works";
+import { toPublicWork } from "@/lib/http/publicWork";
 import { objectiveDescriptionSchema, objectiveTitleSchema } from "@/lib/domain/objectives/validation";
 import { countsTowardPending, isContainerTask } from "@/lib/domain/tasks/unfinishedCount";
 import { ACTIVE_TEMPLATE_WORK, NOT_TEMPLATE_WORK } from "@/server/workFilters";
@@ -112,7 +113,7 @@ export const GET = withApi(async (req) => {
     const done = doneByWorkId.get(w.id) ?? 0;
     const total = totalByWorkId.get(w.id) ?? 0;
     return {
-      ...w,
+      ...toPublicWork(w),
       // 054-T002: grupo explícito en el payload (null en proyectos personales)
       groupId: w.groupId,
       groupName: w.group?.name ?? null,
@@ -169,5 +170,5 @@ export const POST = withApi(async (req) => {
   // Código de referencia (feature 035): la carpeta del proyecto en el
   // almacenamiento se nombra con GRUPO-SEQ-PROYECTO para que coincida con el
   // código visible en la plataforma y sea ubicable en el Drive/Nextcloud.
-  return NextResponse.json(work, { status: 201 });
+  return NextResponse.json(toPublicWork(work), { status: 201 });
 });
