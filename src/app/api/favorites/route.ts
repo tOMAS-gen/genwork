@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
-import { conflict, notFound, withApi } from "@/server/api";
+import { conflict, withApi } from "@/server/api";
 import { requireWriter } from "@/server/guards";
+import { getUserContext } from "@/server/user-context";
+import { requireWorkAccess } from "@/server/works";
 
 const createSchema = z.object({
   workId: z.string().uuid(),
@@ -13,8 +15,7 @@ export const POST = withApi(async (req) => {
   const session = await requireWriter();
   const { workId } = createSchema.parse(await req.json());
 
-  const work = await prisma.work.findUnique({ where: { id: workId } });
-  if (!work) throw notFound("El proyecto no existe");
+  await requireWorkAccess(await getUserContext(session.user.id), workId, "read");
 
   const existing = await prisma.userFavorite.findUnique({
     where: { userId_workId: { userId: session.user.id, workId } },

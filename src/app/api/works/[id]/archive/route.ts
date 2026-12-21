@@ -12,6 +12,9 @@ import type { Prisma } from "@prisma/client";
 
 const ARCHIVE_DIR = process.env.ARCHIVE_DIR ?? "./storage/archives";
 
+/** El error real puede traer rutas del servidor: queda en el log y en la base. */
+const ARCHIVE_FAILED = "No se pudo armar el paquete; probá de nuevo o avisá al administrador";
+
 async function requireOperate(userId: string, workId: string) {
   const work = await prisma.work.findUnique({
     where: { id: workId },
@@ -77,6 +80,7 @@ export const POST = withApi<{ params: Promise<{ id: string }> }>(async (_req, { 
       });
     } catch (err) {
       // FR-031: falla → el trabajo permanece intacto
+      console.error("[archive] falló el armado del paquete", id, err);
       await prisma.archiveRecord.update({
         where: { workId: id },
         data: { status: "FAILED", error: (err as Error).message },
@@ -94,5 +98,5 @@ export const GET = withApi<{ params: Promise<{ id: string }> }>(async (_req, { p
   await requireOperate(session.user.id, id);
   const record = await prisma.archiveRecord.findUnique({ where: { workId: id } });
   if (!record) throw notFound("Sin archivado iniciado");
-  return NextResponse.json({ status: record.status, error: record.error });
+  return NextResponse.json({ status: record.status, error: record.status === "FAILED" ? ARCHIVE_FAILED : null });
 });

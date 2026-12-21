@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/client";
 import { forbidden, notFound, withApi } from "@/server/api";
 import { requireInternal } from "@/server/guards";
 import { getUserContext } from "@/server/user-context";
+import { assertWorkAccess } from "@/lib/storage/access-check";
 import { canManageGroup } from "@/lib/domain/permissions";
 import { getStorageProvider } from "@/lib/storage";
 import { StorageIdentityMissingError } from "@/lib/storage/identity";
@@ -27,6 +28,7 @@ export const DELETE = withApi<{ params: Promise<{ id: string; shareId: string }>
   async (_req, { params }) => {
     const session = await requireInternal();
     const { id, shareId } = await params;
+    await assertWorkAccess(session.user.id, id, "read");
 
     const fileShare = await prisma.fileShare.findFirst({
       where: { id: shareId, workId: id },

@@ -404,6 +404,7 @@ export function registerTaskTools(server: McpServer, ctx: McpAuth): void {
     async ({ taskId, find, replace }) => {
       try {
         const existing = await getTaskOrThrow(taskId);
+        if (!canToggle(ctx.userContext, await toTaskRef(existing))) throw forbidden();
         const occurrences = existing.rawText.split(find).length - 1;
         if (occurrences !== 1) {
           throw badRequest(
@@ -441,6 +442,7 @@ export function registerTaskTools(server: McpServer, ctx: McpAuth): void {
         if (!statusId && !statusName) throw badRequest("Indicá statusId o statusName");
 
         const existing = await getTaskOrThrow(taskId);
+        if (!canToggle(ctx.userContext, await toTaskRef(existing))) throw forbidden();
         const applicable = await loadApplicableStatusSet(
           existing.workId,
           existing.sectorId,

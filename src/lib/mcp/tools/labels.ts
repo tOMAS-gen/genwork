@@ -188,8 +188,16 @@ export function registerLabelTools(server: McpServer, ctx: McpAuth): void {
     },
     async ({ workId, key, value }) => {
       try {
-        await getWorkOperable(ctx, workId);
-        const labelKey = await prisma.labelKey.findFirst({ where: { name: { equals: key, mode: "insensitive" } } });
+        const work = await getWorkOperable(ctx, workId);
+        const labelKey = await prisma.labelKey.findFirst({
+          where: {
+            name: { equals: key, mode: "insensitive" },
+            OR: [
+              { groupId: null, ownerId: null },
+              { groupId: work.groupId, ownerId: work.ownerId },
+            ],
+          },
+        });
         if (!labelKey) throw badRequest(`No existe la etiqueta "${key}"`);
 
         let labelValue = null;
